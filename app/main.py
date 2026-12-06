@@ -504,9 +504,15 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
             # Keep the public response generic, but leave a useful server-side
             # diagnostic instead of silently treating a corrupt hash as a typo.
             print(f"auth password verification error for user_id={user.id}: {type(exc).__name__}: {exc}")
-    if not user or not user.active or not password_ok:
+    if user is not None and not user.active:
         _record_auth_failure(auth_key)
-        print("auth rejected: invalid credentials or inactive account")
+        raise HTTPException(
+            403,
+            'Your account is currently disabled. Please contact your administrator.'
+        )
+    if user is None or not password_ok:
+        _record_auth_failure(auth_key)
+        print("auth rejected: invalid username or password")
         # If the bootstrap credential is valid but its database hash was changed,
         # restore only this configured superadmin's password hash.
         if configured_admin:
@@ -514,7 +520,7 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
             user.active = True
             db.commit()
         else:
-            raise HTTPException(401, 'Invalid username or password. Ask an administrator to verify the account is active and reset its password if needed.')
+            raise HTTPException(401, 'Incorrect username or password. Please contact your administrator to reset your password if needed.')
     _clear_auth_failures(auth_key)
     # Login links are role- and identity-scoped. A saved credential for another
     # employee must never authenticate through this page's route.
@@ -531,6 +537,14 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     enforce_employee_ip_policy(db, user, request)
     if user.totp_enabled:
         return {'requires_2fa': True, 'challenge_token': create_2fa_challenge(user.id), 'username': user.username}
+    # Lock the account row so two near-simultaneous logins cannot both create
+    # active sessions for the same employee.
+    user = db.query(User).filter(User.id == user.id).with_for_update().one()
+    if not user.active:
+        raise HTTPException(403, 'Your account is currently disabled. Please contact your administrator.')
+    user = db.query(User).filter(User.id == user.id).with_for_update().one()
+    if not user.active:
+        raise HTTPException(403, 'Your account is currently disabled. Please contact your administrator.')
     session_key = secrets.token_urlsafe(32)
     db.query(PresenceSession).filter_by(user_id=user.id, is_active=True).update(
         {'is_active': False, 'logout_at': datetime.now(timezone.utc)},
@@ -1429,8 +1443,21 @@ def mark_notifications_read(data: dict, db: Session = Depends(get_db), user: Use
         db.commit()
     return {'ok': True, 'count': len(ids)}
 
+@app.get('/api/my/telegram-accounts')
+def my_telegram_accounts(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    # Employees can only see account records explicitly bound to their own user.
+    if user.role in ('superadmin', 'admin'):
+        raise HTTPException(403, 'This endpoint is for employee workspaces only')
+    rows = db.query(TgAccount).filter(
+        TgAccount.assigned_user_id == user.id,
+        TgAccount.status != 'deleted'
+    ).order_by(TgAccount.id).all()
+    return [{'id': a.id, 'label': a.label, 'phone_masked': a.phone_masked, 'status': a.status}
+            for a in rows]
+
 @app.get('/api/inbox')
-def inbox(filter:str='all', employee_id:int|None=None, db:Session=Depends(get_db), user:User=Depends(current_user)):
+def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
+          db:Session=Depends(get_db), user:User=Depends(current_user)):
     q = db.query(Customer)
     # Admin workspace can be scoped to one employee through the Telegram
     # accounts explicitly bound to that employee. This intentionally uses
@@ -1450,11 +1477,18 @@ def inbox(filter:str='all', employee_id:int|None=None, db:Session=Depends(get_db
         account_ids = [row[0] for row in db.query(TgAccount.id).filter_by(assigned_user_id=target.id).all()]
         q = q.filter(Customer.account_id.in_(account_ids) if account_ids else False)
     elif user.role not in ('superadmin', 'admin'):
-        # Account ownership is the explicit authorization for the employee's
-        # Saved Messages shortcut; ordinary customer conversations still use
-        # individual customer assignments.
-        account_ids = [row[0] for row in db.query(TgAccount.id).filter_by(assigned_user_id=user.id).all()]
-        if user.role == 'online_service':
+        # An employee may switch only among Telegram accounts bound to their own user.
+        # When an account is selected, show that account's complete conversation list,
+        # so the inbox and message history always switch together.
+        account_rows = db.query(TgAccount.id).filter(
+            TgAccount.assigned_user_id == user.id, TgAccount.status != 'deleted'
+        ).all()
+        account_ids = [row[0] for row in account_rows]
+        if account_id is not None:
+            if account_id not in account_ids:
+                raise HTTPException(403, 'This Telegram account is not assigned to your employee account')
+            q = q.filter(Customer.account_id == account_id)
+        elif user.role == 'online_service':
             q = q.filter(Customer.account_id.in_(account_ids) if account_ids else False)
         else:
             assigned_ids = [a.customer_id for a in db.query(Assignment.customer_id).filter_by(
