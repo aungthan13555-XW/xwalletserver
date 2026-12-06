@@ -545,9 +545,6 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user.id).with_for_update().one()
     if not user.active:
         raise HTTPException(403, 'Your account is currently disabled. Please contact your administrator.')
-    user = db.query(User).filter(User.id == user.id).with_for_update().one()
-    if not user.active:
-        raise HTTPException(403, 'Your account is currently disabled. Please contact your administrator.')
     session_key = secrets.token_urlsafe(32)
     db.query(PresenceSession).filter_by(user_id=user.id, is_active=True).update(
         {'is_active': False, 'logout_at': datetime.now(timezone.utc)},
@@ -563,7 +560,9 @@ def verify_login_2fa(data: TwoFactorVerifyIn, request: Request, db: Session = De
     if not payload or payload.get('purpose') != '2fa_login':
         raise HTTPException(401, 'Two-factor login challenge expired. Please sign in again.')
     user = db.get(User, int(payload['sub']))
-    if not user or not user.active or not user.totp_enabled or not user.totp_secret:
+    if user is not None and not user.active:
+        raise HTTPException(403, 'Your account is currently disabled. Please contact your administrator.')
+    if not user or not user.totp_enabled or not user.totp_secret:
         raise HTTPException(401, 'Two-factor account is unavailable.')
     enforce_employee_ip_policy(db, user, request)
     auth_key = _auth_bucket(request, user.username)
@@ -572,6 +571,11 @@ def verify_login_2fa(data: TwoFactorVerifyIn, request: Request, db: Session = De
         _record_auth_failure(auth_key)
         raise HTTPException(401, 'Invalid 2FA code. Check the code and try again.')
     _clear_auth_failures(auth_key)
+    # Apply the same per-user row lock used by password login. Without this,
+    # two simultaneous successful 2FA verifications could both create sessions.
+    user = db.query(User).filter(User.id == user.id).with_for_update().one()
+    if not user.active or not user.totp_enabled or not user.totp_secret:
+        raise HTTPException(403, 'Your account is currently disabled. Please contact your administrator.')
     session_key = secrets.token_urlsafe(32)
     db.query(PresenceSession).filter_by(user_id=user.id, is_active=True).update(
         {'is_active': False, 'logout_at': datetime.now(timezone.utc)},
@@ -621,14 +625,15 @@ def can_access(db: Session, user: User, customer_id: int):
     customer = db.get(Customer, customer_id)
     if not customer: return False
     if user.role in ('superadmin','admin'): return True
+    # An employee's inbox account selector is populated only from Telegram
+    # accounts explicitly bound to that employee. All conversations under
+    # the selected bound account must use the same authorization rule for
+    # opening chats, reading messages, and per-user workspace actions.
+    account = db.get(TgAccount, customer.account_id)
+    if account and account.assigned_user_id == user.id and account.status != 'deleted':
+        return True
     if customer.is_saved_messages:
-        # The account owner's Saved Messages is visible only to the employee
-        # explicitly assigned to that Telegram account by an administrator.
-        account = db.get(TgAccount, customer.account_id)
-        return bool(account and account.assigned_user_id == user.id)
-    if user.role == 'online_service':
-        account = db.get(TgAccount, customer.account_id)
-        return bool(account and account.assigned_user_id == user.id)
+        return False
     return db.query(Assignment).filter_by(customer_id=customer_id,user_id=user.id,active=True).first() is not None
 
 def safe_customer(c: Customer, user: User | None = None):
@@ -2583,19 +2588,21 @@ def stats(db:Session=Depends(get_db), actor:User=Depends(admin)):
 
     # Batch-load presence, assignments, message counts and audit activity to avoid
     # the previous per-user query pattern that became slow as staff grew.
-    latest_presence = (db.query(PresenceSession.user_id.label('user_id'),
-                                func.max(PresenceSession.last_seen).label('max_seen'))
-                       .filter(PresenceSession.user_id.in_(user_ids))
-                       .group_by(PresenceSession.user_id).subquery()) if user_ids else None
     presence_rows = (db.query(PresenceSession)
-                     .join(latest_presence, and_(
-                         PresenceSession.user_id == latest_presence.c.user_id,
-                         PresenceSession.last_seen == latest_presence.c.max_seen))
+                     .filter(PresenceSession.user_id.in_(user_ids))
                      .all()) if user_ids else []
     latest_by_user = {}
+    # Prefer any currently active session with a fresh heartbeat. If none exists,
+    # retain the newest historical row for accurate last-login/last-logout display.
     for row in presence_rows:
         last = row.last_seen if row.last_seen.tzinfo else row.last_seen.replace(tzinfo=timezone.utc)
-        if row.user_id not in latest_by_user or last > latest_by_user[row.user_id][0]:
+        current = latest_by_user.get(row.user_id)
+        fresh_active = bool(row.is_active and (now_utc - last).total_seconds() <= 90)
+        current_fresh_active = bool(current and current[1].is_active and
+                                    (now_utc - current[0]).total_seconds() <= 90)
+        if current is None or (fresh_active and not current_fresh_active) or (
+            fresh_active == current_fresh_active and last > current[0]
+        ):
             latest_by_user[row.user_id] = (last, row)
 
     assignment_rows = (db.query(Assignment.user_id, Assignment.customer_id, Assignment.assigned_at)
