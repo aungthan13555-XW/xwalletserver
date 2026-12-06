@@ -1429,8 +1429,21 @@ def mark_notifications_read(data: dict, db: Session = Depends(get_db), user: Use
         db.commit()
     return {'ok': True, 'count': len(ids)}
 
+@app.get('/api/my/telegram-accounts')
+def my_telegram_accounts(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    # Employees can only see account records explicitly bound to their own user.
+    if user.role in ('superadmin', 'admin'):
+        raise HTTPException(403, 'This endpoint is for employee workspaces only')
+    rows = db.query(TgAccount).filter(
+        TgAccount.assigned_user_id == user.id,
+        TgAccount.status != 'deleted'
+    ).order_by(TgAccount.id).all()
+    return [{'id': a.id, 'label': a.label, 'phone_masked': a.phone_masked, 'status': a.status}
+            for a in rows]
+
 @app.get('/api/inbox')
-def inbox(filter:str='all', employee_id:int|None=None, db:Session=Depends(get_db), user:User=Depends(current_user)):
+def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
+          db:Session=Depends(get_db), user:User=Depends(current_user)):
     q = db.query(Customer)
     # Admin workspace can be scoped to one employee through the Telegram
     # accounts explicitly bound to that employee. This intentionally uses
@@ -1450,11 +1463,18 @@ def inbox(filter:str='all', employee_id:int|None=None, db:Session=Depends(get_db
         account_ids = [row[0] for row in db.query(TgAccount.id).filter_by(assigned_user_id=target.id).all()]
         q = q.filter(Customer.account_id.in_(account_ids) if account_ids else False)
     elif user.role not in ('superadmin', 'admin'):
-        # Account ownership is the explicit authorization for the employee's
-        # Saved Messages shortcut; ordinary customer conversations still use
-        # individual customer assignments.
-        account_ids = [row[0] for row in db.query(TgAccount.id).filter_by(assigned_user_id=user.id).all()]
-        if user.role == 'online_service':
+        # An employee may switch only among Telegram accounts bound to their own user.
+        # When an account is selected, show that account's complete conversation list,
+        # so the inbox and message history always switch together.
+        account_rows = db.query(TgAccount.id).filter(
+            TgAccount.assigned_user_id == user.id, TgAccount.status != 'deleted'
+        ).all()
+        account_ids = [row[0] for row in account_rows]
+        if account_id is not None:
+            if account_id not in account_ids:
+                raise HTTPException(403, 'This Telegram account is not assigned to your employee account')
+            q = q.filter(Customer.account_id == account_id)
+        elif user.role == 'online_service':
             q = q.filter(Customer.account_id.in_(account_ids) if account_ids else False)
         else:
             assigned_ids = [a.customer_id for a in db.query(Assignment.customer_id).filter_by(
