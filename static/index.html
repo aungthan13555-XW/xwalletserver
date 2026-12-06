@@ -253,7 +253,7 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #customer-media-gallery .media-gallery-item .media-gallery-date {z-index:2;padding:16px 7px 6px;background:linear-gradient(transparent,#000c);}
 @media(max-width:600px){#customer-media-gallery .media-gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#customer-media-gallery .media-gallery-item{height:180px;min-height:180px}}
 #customer-context-menu{display:none;position:fixed;z-index:100900;min-width:210px;padding:6px;background:#172332;border:1px solid #3a526e;border-radius:10px}#customer-context-menu.visible{display:block}#customer-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e6edf7;padding:10px 12px;border-radius:6px}#customer-context-menu button:hover{background:#2b3b50}.inbox-customer-item.is-pinned{border-left:3px solid #d8ad4d}.inbox-customer-item.is-manual-unread{background:rgba(44,104,175,.18)}</style></head><body><div id="login" class="card" style="max-width:420px;margin:8vh auto"><h1 id="loginbrand">X-WALLET CHATTING</h1><p class="muted">公司客服系统 · 独立员工登录</p><label>用户名</label><input id="username" name="xwallet_login_identity" autocomplete="off" autocapitalize="none" spellcheck="false"><label>密码</label><input id="password" name="xwallet_login_secret" type="password" autocomplete="new-password"><button id="login-button" onclick="login()">登录</button><div id="twofa-step"><label>Google Authenticator 验证码</label><input id="login-2fa-code" inputmode="numeric" autocomplete="one-time-code" placeholder="输入 6 位验证码"><button onclick="verifyLogin2FA()">验证并登录</button></div><p id="loginerr" class="muted"></p></div>
-<div id="app" class="layout hidden"><aside class="side"><h2 id="brandname">X-WALLET SERVER</h2><button id="inboxnav" onclick="show('inbox')">💬 聊天工作台</button><button id="adminnav" onclick="show('admin')">⚙ 管理后台</button><button id="channelsnav" onclick="show('channels')">🔗 社交平台快捷入口</button><button id="logoutnav" onclick="logout()">退出登录</button><p id="who" class="muted"></p></aside><main class="main"><div class="main-top"><div class="top-actions"><button id="theme-toggle" class="tool-button secondary" onclick="toggleTheme()" title="Light / Dark">☀︎ Light / ☾ Dark</button><button id="language-toggle" class="tool-button secondary" onclick="toggleLanguage()">中文 / English</button><button id="notify-toggle" class="icon-action hidden" onclick="toggleNotifications()" title="Notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notify-count" class="notification-count hidden">0</span></button><button id="sound-toggle" class="icon-action hidden" onclick="toggleSound()" title="Sound on/off" aria-label="Sound on/off"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a5 5 0 0 1 0 6M17.5 6.5a9 9 0 0 1 0 11"/></svg></button><button id="securitybtn" class="secondary" onclick="open2FASettings()">🔐 2FA 安全设置</button><div id="userpill" class="user-pill"></div><div id="notification-pop" class="notification-pop hidden"><div class="row"><b>Notifications</b><button class="secondary" onclick="clearNotifications()">Clear</button></div><div id="notification-list" class="muted">No new customers.</div></div></div></div><section id="inbox"><h1>聊天工作台</h1><div class="row"><input id="search" placeholder="搜索客户编号 / 昵称" oninput="renderInbox()"><select id="filter" onchange="renderInbox()"><option value="all">全部</option><option value="unread">未读</option><option value="unreplied">未回</option><option value="archived">Archived</option></select><select id="inbox-employee-filter" class="hidden" style="max-width:360px" onchange="changeInboxEmployee(this.value)"><option value="">选择员工账号</option></select><select id="inbox-account-filter" class="hidden" style="max-width:360px" onchange="changeInboxAccount(this.value)"><option value="">选择已绑定的 Telegram 账号</option></select></div><div class="chatlayout"><div class="list" id="inboxlist"></div><div class="messages"><div id="chathead">选择一个客户</div><div id="messages" style="height:48vh;overflow:auto"></div><textarea id="compose" placeholder="输入消息..." rows="3"></textarea><div id="clipboard-preview"></div>
+<div id="app" class="layout hidden"><aside class="side"><h2 id="brandname">X-WALLET SERVER</h2><button id="inboxnav" onclick="show('inbox')">💬 聊天工作台</button><button id="adminnav" onclick="show('admin')">⚙ 管理后台</button><button id="channelsnav" onclick="show('channels')">🔗 社交平台快捷入口</button><button id="logoutnav" onclick="logout()">退出登录</button><p id="who" class="muted"></p></aside><main class="main"><div class="main-top"><div class="top-actions"><button id="theme-toggle" class="tool-button secondary" onclick="toggleTheme()" title="Light / Dark">☀︎ Light / ☾ Dark</button><button id="language-toggle" class="tool-button secondary" onclick="toggleLanguage()">中文 / English</button><button id="notify-toggle" class="icon-action hidden" onclick="toggleNotifications()" title="Notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notify-count" class="notification-count hidden">0</span></button><button id="sound-toggle" class="icon-action hidden" onclick="toggleSound()" title="Sound on/off" aria-label="Sound on/off"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a5 5 0 0 1 0 6M17.5 6.5a9 9 0 0 1 0 11"/></svg></button><button id="securitybtn" class="secondary" onclick="open2FASettings()">🔐 2FA 安全设置</button><div id="userpill" class="user-pill"></div><div id="notification-pop" class="notification-pop hidden"><div class="row"><b>Notifications</b><button class="secondary" onclick="clearNotifications()">Clear</button></div><div id="notification-list" class="muted">No new customers.</div></div></div></div><section id="inbox"><h1>聊天工作台</h1><div class="row"><input id="search" placeholder="搜索客户编号 / 昵称" oninput="renderInbox()"><select id="filter" onchange="renderInbox()"><option value="all">全部</option><option value="unread">未读</option><option value="unreplied">未回</option><option value="archived">Archived</option></select><select id="inbox-employee-filter" class="hidden" style="max-width:360px" onchange="changeInboxEmployee(this.value)"><option value="">选择员工账号</option></select></div><div class="chatlayout"><div class="list" id="inboxlist"></div><div class="messages"><div id="chathead">选择一个客户</div><div id="messages" style="height:48vh;overflow:auto"></div><textarea id="compose" placeholder="输入消息..." rows="3"></textarea><div id="clipboard-preview"></div>
 <div class="chat-tools">
  <input id="attach-file" type="file" accept="image/*,video/*,audio/*,.ogg,.opus,.oga,.m4a,.mp3,.wav" class="hidden" onchange="previewAttachment()">
  <button type="button" class="secondary" onclick="$('attach-file').click()" title="Attach photo or video">📎</button>
@@ -338,23 +338,6 @@ if(superadminRoute){
 }
 
 const apiButtonPending = new WeakMap();
-let forcedLogoutShown=false;
-function handleForcedLogout(reason){
- if(forcedLogoutShown)return;
- forcedLogoutShown=true;
- const oldToken=token;
- token='';
- if(localStorage.getItem(sessionKey)===oldToken)localStorage.removeItem(sessionKey);
- if(heartbeatTimer)clearInterval(heartbeatTimer);
- const message=reason==='other-device'
-  ? 'Your account is now signed in on another device. This session has been signed out.'
-  : 'Your account is currently disabled. Please contact your administrator.';
- showModal('Session ended',message,true);
- $('modal-confirm').textContent='Return to login';
- $('modal-confirm').onclick=()=>{location.reload()};
- $('modal-cancel').textContent='Return to login';
- $('modal-cancel').onclick=()=>{location.reload()};
-}
 async function refreshSessionIfNeeded(force=false){
  if(!token)return;
  if(!force&&Date.now()-tokenRefreshAt<25*60*1000)return;
@@ -363,11 +346,9 @@ async function refreshSessionIfNeeded(force=false){
   const response=await fetch('/api/auth/refresh',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Session-Key':presenceKey}});
   const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{}
   if(!response.ok){
-   const detail=String(data.detail||'');
-   if(/another device/i.test(detail))handleForcedLogout('other-device');
-   else if(/account disabled/i.test(detail))handleForcedLogout('disabled');
-   else {token=null;localStorage.removeItem(sessionKey);localStorage.removeItem(sessionKey+':presence');location.reload();}
-   throw Error(detail||'Your session has expired. Please sign in again.');
+   token=null;localStorage.removeItem(sessionKey);localStorage.removeItem(sessionKey+':presence');
+   location.reload();
+   throw Error(data.detail||'登录会话已在其他设备失效，请重新登录。');
   }
   if(data.token){token=data.token;localStorage.setItem(sessionKey,token);tokenRefreshAt=Date.now();}
  })().finally(()=>{tokenRefreshInFlight=null;});
@@ -387,16 +368,8 @@ async function api(path,opts={}){
   const raw=await r.text(); let d={}; try{d=raw?JSON.parse(raw):{};}catch{d={raw};}
   if(!r.ok){
    let detail=d.detail??d.message??d.raw??r.statusText??'Unknown error';if(typeof detail!=='string')detail=JSON.stringify(detail);
-   if((r.status===401||r.status===403)&&token&&/another device/i.test(detail)){
-    handleForcedLogout('other-device');
-    throw Error('Your account is now signed in on another device.');
-   }
-   if((r.status===401||r.status===403)&&token&&/account is currently disabled|account disabled/i.test(detail)){
-    handleForcedLogout('disabled');
-    throw Error('Your account is currently disabled. Please contact your administrator.');
-   }
-   if(r.status===401&&token){token='';localStorage.removeItem(sessionKey);throw Error('Your session has expired. Please sign in again.');}
-   throw Error(`${method} /api${path} [HTTP ${r.status}]: ${detail}`);
+   if(r.status===401&&token){token='';localStorage.removeItem(sessionKey);throw Error('登录会话已失效，请重新登录后继续操作。');}
+   throw Error(`${method} /api${path} [HTTP ${r.status}]：${detail}`);
   }
   return d;
  } finally {
@@ -447,7 +420,6 @@ async function logout(){try{if(token)await api('/presence/logout',{method:'POST'
 function show(id){const isAdmin=me&&me.role==='superadmin';const isFinding=me&&me.role==='finding';if(id==='admin'&&!isAdmin)id='inbox';if(id==='channels'&&!isAdmin)id='inbox';['inbox','admin','channels'].forEach(x=>$(x).classList.toggle('hidden',x!==id));if(id==='admin')loadAdmin();if(id==='inbox')renderInbox()}
 let inboxRefreshInFlight=null;
 let inboxEmployeeOptionsLoaded=false;
-let inboxAccountOptionsLoaded=false;
 async function ensureInboxEmployeeFilter(){
  const el=$('inbox-employee-filter');
  if(!el)return;
@@ -463,41 +435,23 @@ async function ensureInboxEmployeeFilter(){
   inboxEmployeeOptionsLoaded=true;
  }catch(err){console.warn('Unable to load inbox employee selector:',err.message)}
 }
-async function ensureInboxAccountFilter(){
- const el=$('inbox-account-filter');
- if(!el)return;
- const isEmployee=me&&!['superadmin','admin'].includes(me.role);
- el.classList.toggle('hidden',!isEmployee);
- if(!isEmployee||inboxAccountOptionsLoaded)return;
- try{
-  const accounts=await api('/my/telegram-accounts');
-  const previous=el.value;
-  el.innerHTML='<option value="">选择 Telegram 账号</option>'+(accounts||[]).map(a=>`<option value="${a.id}">${esc(a.label||'Telegram account')} · ${esc(a.phone_masked||'')}</option>`).join('');
-  if(previous&&(accounts||[]).some(a=>String(a.id)===previous))el.value=previous;
-  else if((accounts||[]).length)el.value=String(accounts[0].id);
-  inboxAccountOptionsLoaded=true;
- }catch(err){console.warn('Unable to load assigned Telegram accounts:',err.message)}
-}
 function inboxApiUrl(filter){
  const employeeId=$('inbox-employee-filter')?.value||'';
- const accountId=$('inbox-account-filter')?.value||'';
- return '/inbox?filter='+encodeURIComponent(filter)+(employeeId?'&employee_id='+encodeURIComponent(employeeId):'')+(accountId?'&account_id='+encodeURIComponent(accountId):'');
+ return '/inbox?filter='+encodeURIComponent(filter)+(employeeId?'&employee_id='+encodeURIComponent(employeeId):'');
 }
-function resetInboxSelection(){
+function changeInboxEmployee(employeeId){
  activeCustomer=null;
  activeLastMessageId=0;
  savedMessagesGroupMode=false;
  $('chathead').textContent='选择一个客户';
  $('messages').innerHTML='';
  $('tags').innerHTML='';
+ renderInbox();
 }
-function changeInboxEmployee(employeeId){resetInboxSelection();renderInbox()}
-function changeInboxAccount(accountId){resetInboxSelection();renderInbox()}
 async function renderInbox(){
  if(inboxRefreshInFlight)return inboxRefreshInFlight;
  inboxRefreshInFlight=(async()=>{try{
   await ensureInboxEmployeeFilter();
-  await ensureInboxAccountFilter();
   let f=$('filter').value;
   const allIncoming=await api(inboxApiUrl('all'));
   if(inboxInitialized){const added=allIncoming.filter(c=>!seenCustomerIds.has(Number(c.id)));}
@@ -703,17 +657,12 @@ async function hydrateMessageMedia(ms){
  for(const msg of mediaQueue){const cachedUrl=mediaPreviewCache.get(String(msg.id));if(cachedUrl)applyMediaPreview(msg,cachedUrl);}
  const pending=mediaQueue.filter(msg=>!mediaPreviewCache.has(String(msg.id))&&!mediaUnavailable.has(String(msg.id))&&!mediaHydrationInFlight.has(String(msg.id)));
  const mediaWorker=async()=>{while(mediaCursor<pending.length){const msg=pending[mediaCursor++],key=String(msg.id);mediaHydrationInFlight.add(key);try{
-  let blob=await readPersistentMediaBlob(msg.id);
-  if(!blob){
-   await refreshSessionIfNeeded();
-   const response=await fetch('/api/messages/'+msg.id+'/media',{headers:{Authorization:'Bearer '+token}});
-   if(response.status===404){mediaUnavailable.add(key);applyMediaUnavailable(msg);continue;}
-   if(response.status===401||response.status===403){const raw=await response.clone().text().catch(()=> '');if(/another device/i.test(raw))handleForcedLogout('other-device');else if(/account disabled/i.test(raw))handleForcedLogout('disabled');continue;}
-   if(!response.ok)continue;
-   blob=await response.blob();
-   await writePersistentMediaBlob(msg.id,blob);
-  }
-  const url=URL.createObjectURL(blob);mediaObjectUrls.push(url);mediaPreviewCache.set(key,url);
+  await refreshSessionIfNeeded();
+  const response=await fetch('/api/messages/'+msg.id+'/media',{headers:{Authorization:'Bearer '+token}});
+  if(response.status===404){mediaUnavailable.add(key);applyMediaUnavailable(msg);continue;}
+  if(response.status===401){token='';localStorage.removeItem(sessionKey);showModal('登录已过期','请重新登录后继续查看附件。',true);continue;}
+  if(!response.ok)continue;
+  const blob=await response.blob(), url=URL.createObjectURL(blob);mediaObjectUrls.push(url);mediaPreviewCache.set(key,url);
   // Keep URLs for the full currently loaded conversation so older photo/video
   // messages remain openable while the user scrolls through chat history.
   applyMediaPreview(msg,url);
@@ -736,23 +685,12 @@ function customerMessageCacheDb(){
  if(!('indexedDB' in window))return Promise.resolve(null);
  if(customerMessageCacheDbPromise)return customerMessageCacheDbPromise;
  customerMessageCacheDbPromise=new Promise(resolve=>{
-  const req=indexedDB.open('xwallet_customer_message_cache_v1',2);
-  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('customers'))db.createObjectStore('customers',{keyPath:'key'});if(!db.objectStoreNames.contains('media'))db.createObjectStore('media',{keyPath:'key'});};
+  const req=indexedDB.open('xwallet_customer_message_cache_v1',1);
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('customers'))db.createObjectStore('customers',{keyPath:'key'});};
   req.onsuccess=()=>resolve(req.result);
   req.onerror=()=>resolve(null);
  });
  return customerMessageCacheDbPromise;
-}
-async function readPersistentMediaBlob(messageId){
- const db=await customerMessageCacheDb();if(!db)return null;
- return new Promise(resolve=>{
-  try{const req=db.transaction('media','readonly').objectStore('media').get(String(messageId));req.onsuccess=()=>resolve(req.result?.blob instanceof Blob?req.result.blob:null);req.onerror=()=>resolve(null);}
-  catch(_){resolve(null)}
- });
-}
-async function writePersistentMediaBlob(messageId,blob){
- const db=await customerMessageCacheDb();if(!db||!(blob instanceof Blob))return;
- try{await new Promise(resolve=>{const tx=db.transaction('media','readwrite');tx.objectStore('media').put({key:String(messageId),blob,saved_at:Date.now()});tx.oncomplete=tx.onerror=tx.onabort=()=>resolve();});}catch(_){}
 }
 async function readCustomerMessageCache(customerId){
  const key=customerMessageCacheKey(customerId);
@@ -1557,7 +1495,7 @@ async function open2FASettings(){
   $('modal-confirm').onclick=async()=>{try{await api('/security/2fa/confirm',{method:'POST',body:JSON.stringify({code:$('confirm-2fa-code').value.trim()})});showModal('2FA 绑定成功','从下一次登录开始，必须输入 Google Authenticator 的 6 位动态验证码。')}catch(e){showModal('绑定失败',e.message,true)}};
  }catch(e){showModal('2FA 设置失败',e.message,true)}
 }
-function startPresenceHeartbeat(){if(heartbeatTimer)clearInterval(heartbeatTimer);const beat=()=>{if(token)api('/presence/heartbeat',{method:'POST'}).catch(()=>{})};beat();heartbeatTimer=setInterval(beat,5000)}
+function startPresenceHeartbeat(){if(heartbeatTimer)clearInterval(heartbeatTimer);const beat=()=>{if(token)api('/presence/heartbeat',{method:'POST'}).catch(()=>{})};beat();heartbeatTimer=setInterval(beat,20000)}
 let assignmentPollInFlight=false;
 async function pollAssignmentNotifications(){
  if(assignmentPollInFlight||!token||!me||['superadmin','admin'].includes(me.role))return;
