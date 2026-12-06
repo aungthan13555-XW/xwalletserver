@@ -18,7 +18,7 @@ class Settings:
     transcription_model: str = os.getenv("OPENAI_TRANSCRIPTION_MODEL", "gpt-4o-mini-transcribe")
     admin_username: str = os.getenv("ADMIN_USERNAME", "admin")
     admin_password: str = os.getenv("ADMIN_PASSWORD", "")
-    app_base_url: str = os.getenv("APP_BASE_URL", os.getenv("PUBLIC_APP_URL", "https://xwalletchatserver-production.up.railway.app"))
+    app_base_url: str = os.getenv("APP_BASE_URL", os.getenv("PUBLIC_APP_URL", "https://xwalletserver-production.up.railway.app"))
     # Comma-separated exact origins. Empty means same-origin APP_BASE_URL only.
     cors_origins: str = os.getenv("CORS_ORIGINS", "")
     upload_dir: str = os.getenv("UPLOAD_DIR") or ("/data/uploads" if os.path.isdir("/data") else "./uploads")

@@ -862,7 +862,7 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
         raise HTTPException(500, 'Employee account could not be created. Check Railway application logs and database connectivity.') from exc
     audit(db, actor, 'user.create', 'user', u.id)
     from urllib.parse import quote
-    base_url = (settings.app_base_url or 'https://xwalletchatserver-production.up.railway.app').rstrip('/')
+    base_url = (settings.app_base_url or 'https://xwalletserver-production.up.railway.app').rstrip('/')
     login_prefix = '/admin-login/' if u.role == 'admin' else ('/finding/' if u.role == 'finding' else ('/online-service/' if u.role == 'online_service' else '/login/'))
     login_path = login_prefix + quote(u.username, safe='')
     login_url = base_url + login_path
@@ -992,7 +992,7 @@ async def telegram_complete(data:CodeIn, db:Session=Depends(get_db), actor:User=
 @app.get('/api/admin/app-url')
 def admin_app_url(actor: User = Depends(admin)):
     require_permission(actor, 'users.create_employee')
-    return {'base_url': 'https://xwalletchatserver-production.up.railway.app'}
+    return {'base_url': (settings.app_base_url or 'https://xwalletserver-production.up.railway.app').rstrip('/')}
 
 @app.get('/api/admin/telegram/accounts')
 def telegram_accounts(db:Session=Depends(get_db), actor:User=Depends(admin)):
