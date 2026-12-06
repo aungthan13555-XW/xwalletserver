@@ -23,6 +23,33 @@ from urllib.parse import urlsplit
 
 Base.metadata.create_all(bind=engine)
 
+# Additive compatibility repair for per-employee chat workspace state.
+# Older migration attempts may have created this table before all state columns
+# were present; create_all() does not add columns to an existing table.
+def ensure_customer_user_state_columns():
+    inspector = inspect(engine)
+    if 'customer_user_states' not in inspector.get_table_names():
+        Base.metadata.create_all(bind=engine)
+        inspector = inspect(engine)
+    columns = {col['name'] for col in inspector.get_columns('customer_user_states')}
+    dialect = engine.dialect.name
+    timestamp_type = 'TIMESTAMP WITH TIME ZONE' if dialect == 'postgresql' else 'DATETIME'
+    updated_at_type = f'{timestamp_type} DEFAULT CURRENT_TIMESTAMP' if dialect == 'postgresql' else 'DATETIME'
+    additions = {
+        'is_archived': 'BOOLEAN NOT NULL DEFAULT FALSE',
+        'is_pinned': 'BOOLEAN NOT NULL DEFAULT FALSE',
+        'manual_unread': 'BOOLEAN NOT NULL DEFAULT FALSE',
+        'updated_at': updated_at_type,
+    }
+    with engine.begin() as conn:
+        for name, sql_type in additions.items():
+            if name not in columns:
+                conn.exec_driver_sql(f'ALTER TABLE customer_user_states ADD COLUMN {name} {sql_type}')
+        if 'updated_at' in columns or 'updated_at' in additions:
+            conn.exec_driver_sql('UPDATE customer_user_states SET updated_at = CURRENT_TIMESTAMP WHERE updated_at IS NULL')
+
+ensure_customer_user_state_columns()
+
 # Telegram display names and generated browser session identifiers are not safely
 # bounded at 120 characters. Older PostgreSQL tables keep their original VARCHAR
 # width after create_all(), so widen the dynamic text columns in-place. This is
@@ -668,9 +695,19 @@ def refresh_auth_token(request: Request, user: User = Depends(current_user)):
             raise HTTPException(401, 'This login session is no longer active.')
     return {'token': create_token(user.id, user.role, session_key), 'expires_in': 365 * 24 * 60 * 60}
 
+def authenticated_presence_key(request: Request) -> str:
+    # The signed token is authoritative. A stale/missing browser header must not
+    # cause a valid legacy employee login to heartbeat a different session row.
+    authorization = request.headers.get('authorization') or ''
+    token_value = authorization[7:] if authorization.startswith('Bearer ') else ''
+    payload = decode_token(token_value) if token_value else None
+    token_key = str((payload or {}).get('sid') or '').strip()
+    header_key = str(request.headers.get('x-session-key') or '').strip()
+    return (token_key or header_key or 'default')[:120]
+
 @app.post('/api/presence/heartbeat')
 def presence_heartbeat(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    key = request.headers.get('x-session-key') or 'default'
+    key = authenticated_presence_key(request)
     touch_presence(db, user, key)
     return {'ok': True, 'server_time': utc_iso(datetime.now(timezone.utc))}
 
@@ -680,7 +717,7 @@ def presence_channel(data: dict, request: Request, db: Session = Depends(get_db)
     allowed = {'Telegram', 'WhatsApp', 'Instagram', 'TikTok', 'LINE'}
     if channel not in allowed:
         raise HTTPException(400, 'Unsupported social channel')
-    key = request.headers.get('x-session-key') or 'default'
+    key = authenticated_presence_key(request)
     row = db.query(PresenceSession).filter_by(user_id=user.id, session_key=key).first()
     if not row:
         row = PresenceSession(user_id=user.id, session_key=key, channel=channel)
@@ -693,7 +730,7 @@ def presence_channel(data: dict, request: Request, db: Session = Depends(get_db)
 
 @app.post('/api/presence/logout')
 def presence_logout(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    key = request.headers.get('x-session-key') or 'default'
+    key = authenticated_presence_key(request)
     row = db.query(PresenceSession).filter_by(user_id=user.id, session_key=key, is_active=True).first()
     if row:
         row.logout_at = datetime.now(timezone.utc)
@@ -2031,8 +2068,15 @@ def update_customer_workspace_state(cid: int, data: dict, db: Session = Depends(
         raise HTTPException(400, 'Unsupported workspace state')
     row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
     if row is None:
-        row = CustomerUserState(customer_id=cid, user_id=user.id)
-        db.add(row)
+        try:
+            with db.begin_nested():
+                row = CustomerUserState(customer_id=cid, user_id=user.id)
+                db.add(row)
+                db.flush()
+        except IntegrityError:
+            row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
+    if row is None:
+        raise HTTPException(409, 'Unable to initialize this employee customer state. Please retry.')
     for key, value in data.items():
         if not isinstance(value, bool):
             raise HTTPException(400, f'{key} must be a boolean')
