@@ -1080,6 +1080,23 @@ def set_telegram_account_owner(account_id: int, data: dict, db: Session = Depend
     return {'ok': True, 'assigned_user_id': account.assigned_user_id,
             'assigned_username': owner.username if owner else None}
 
+@app.post('/api/admin/telegram/accounts/{account_id}/reconnect')
+async def reconnect_telegram_account(account_id: int, db: Session = Depends(get_db), actor: User = Depends(admin)):
+    require_permission(actor, 'telegram.connect')
+    account = db.get(TgAccount, account_id)
+    if not account or account.status == 'deleted':
+        raise HTTPException(404, 'Telegram account not found.')
+    if not account.session_ciphertext:
+        raise HTTPException(409, 'No saved Telegram session. Use the normal Telegram login flow to authorize this account again.')
+    db.close()
+    try:
+        client = await tg._ensure_saved_messages_client(account_id)
+        if not client or not client.is_connected():
+            raise RuntimeError('Telegram session could not be reconnected.')
+        return {'ok': True, 'status': 'connected', 'account_id': account_id}
+    except Exception as exc:
+        raise HTTPException(502, 'Telegram reconnect failed: ' + str(exc)[:220])
+
 @app.post('/api/admin/telegram/accounts/{account_id}/disconnect')
 async def disconnect_telegram_account(account_id: int, db: Session = Depends(get_db), actor: User = Depends(admin)):
     """Disconnect Telegram without holding a DB connection during network teardown."""

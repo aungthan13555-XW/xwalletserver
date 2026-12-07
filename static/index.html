@@ -472,9 +472,9 @@ async function ensureInboxAccountFilter(){
  try{
   const accounts=await api('/my/telegram-accounts');
   const previous=el.value;
-  el.innerHTML='<option value="">选择 Telegram 账号</option>'+(accounts||[]).map(a=>`<option value="${a.id}">${esc(a.label||'Telegram account')} · ${esc(a.phone_masked||'')}</option>`).join('');
+  el.innerHTML='<option value="">全部账号</option>'+(accounts||[]).map(a=>`<option value="${a.id}">${esc(a.label||'Telegram account')} · ${esc(a.phone_masked||'')}</option>`).join('');
   if(previous&&(accounts||[]).some(a=>String(a.id)===previous))el.value=previous;
-  else if((accounts||[]).length)el.value=String(accounts[0].id);
+  else el.value='';
   inboxAccountOptionsLoaded=true;
  }catch(err){console.warn('Unable to load assigned Telegram accounts:',err.message)}
 }
@@ -1015,7 +1015,7 @@ async function openCustomer(id){
     activeLastMessageId=ms.reduce((max,item)=>Math.max(max,Number(item.id)||0),0);
     writeCustomerMessageCache(id,ms).catch(()=>{});
    }
-   api('/customers/'+id+'/read',{method:'POST'}).catch(()=>{});
+   api('/customers/'+id+'/read',{method:'POST'}).then(()=>{if(loadId===activeMessageLoad&&Number(activeCustomer)===Number(id))renderInbox().catch(()=>{});}).catch(()=>{});
    loadTags().catch(e=>console.warn('Customer tags load failed:',e.message));
    const status=await api('/customers/'+id+'/messages/sync-status');
    if(['pending','queued','running'].includes(status.status))startCustomerHistoryMonitor(id,loadId,activeLastMessageId);
@@ -1309,7 +1309,7 @@ async function loadAdmin(){
  }
  if(data['Telegram 连接账号']){
   const jump=$('telegram-account-jump');if(jump){const oldJump=jump.value;jump.innerHTML='<option value="">快速选择 Telegram 账号</option>'+data['Telegram 连接账号'].filter(a=>!a.deleted).map(a=>`<option value="${a.id}">${esc(a.label)} · #${a.id}</option>`).join('');if(oldJump)jump.value=oldJump;}
-  $('accounts').innerHTML=data['Telegram 连接账号'].filter(a=>!a.deleted).map(a=>`<div class="account-card" data-owner-id="${a.assigned_user_id||''}" id="tg-account-card-${a.id}"><b>Telegram Account #${a.id}</b><div class="meta">Assigned employee: <b>${esc(a.assigned_username||'Unassigned')}</b></div><div class="telegram-account-profile"><img id="tg-account-avatar-${a.id}" src="/static/logos/telegram.svg" alt="Telegram account avatar"><div class="profile-lines"><b id="tg-account-name-${a.id}">${esc(a.label)}</b><div class="meta" id="tg-account-details-${a.id}">Phone: ${esc(a.phone_masked)} · Loading Telegram profile…</div></div></div><div class="meta">Status: <span class="account-status ${a.status==='connected'?'':'offline'}">${esc(a.status)}</span><br>Synced customers: <span id="tg-account-customer-count-${a.id}">${a.customer_count??0}</span><br>Assigned customers: <b id="tg-account-assigned-count-${a.id}">${a.assigned_customer_count??0}</b> · Unassigned: <b id="tg-account-unassigned-count-${a.id}">${a.unassigned_customer_count??0}</b><br>Connected: ${formatMyanmar(a.created_at)}</div><div class="account-actions">${hasPermission('telegram.sync')?`<button onclick="syncTelegramAccount(${a.id},this)" ${a.status==='connected'?'':'disabled'}>Sync all chats</button>`:''}${['telegram.connect','telegram.sync'].some(hasPermission)?`<button class="secondary" onclick="loadTelegramAccountProfile(${a.id},true)" ${a.status==='connected'?'':'disabled'}>Refresh profile</button>`:''}${hasPermission('telegram.connect')?`<button class="secondary" onclick="disconnectTelegramAccount(${a.id},'${esc(a.label)}')">取消连接</button>`:''}${me?.role==='superadmin'?`<button class="danger" onclick="deleteTelegramAccount(${a.id},'${esc(a.label)}')">永久删除账号</button>`:''}</div></div>`).join('')||'<p class="muted">No active Telegram personal accounts. Archived customer history remains available below.</p>';
+  $('accounts').innerHTML=data['Telegram 连接账号'].filter(a=>!a.deleted).map(a=>`<div class="account-card" data-owner-id="${a.assigned_user_id||''}" id="tg-account-card-${a.id}"><b>Telegram Account #${a.id}</b><div class="meta">Assigned employee: <b>${esc(a.assigned_username||'Unassigned')}</b></div><div class="telegram-account-profile"><img id="tg-account-avatar-${a.id}" src="/static/logos/telegram.svg" alt="Telegram account avatar"><div class="profile-lines"><b id="tg-account-name-${a.id}">${esc(a.label)}</b><div class="meta" id="tg-account-details-${a.id}">Phone: ${esc(a.phone_masked)} · Loading Telegram profile…</div></div></div><div class="meta">Status: <span class="account-status ${a.status==='connected'?'':'offline'}">${esc(a.status)}</span><br>Synced customers: <span id="tg-account-customer-count-${a.id}">${a.customer_count??0}</span><br>Assigned customers: <b id="tg-account-assigned-count-${a.id}">${a.assigned_customer_count??0}</b> · Unassigned: <b id="tg-account-unassigned-count-${a.id}">${a.unassigned_customer_count??0}</b><br>Connected: ${formatMyanmar(a.created_at)}</div><div class="account-actions">${hasPermission('telegram.sync')?`<button onclick="syncTelegramAccount(${a.id},this)" ${a.status==='connected'?'':'disabled'}>Sync all chats</button>`:''}${['telegram.connect','telegram.sync'].some(hasPermission)?`<button class="secondary" onclick="loadTelegramAccountProfile(${a.id},true)" ${a.status==='connected'?'':'disabled'}>Refresh profile</button>`:''}${hasPermission('telegram.connect')?`<button class="secondary" onclick="reconnectTelegramAccount(${a.id},'${esc(a.label)}')">重新连接</button><button class="secondary" onclick="disconnectTelegramAccount(${a.id},'${esc(a.label)}')">取消连接</button>`:''}${me?.role==='superadmin'?`<button class="danger" onclick="deleteTelegramAccount(${a.id},'${esc(a.label)}')">永久删除账号</button>`:''}</div></div>`).join('')||'<p class="muted">No active Telegram personal accounts. Archived customer history remains available below.</p>';
   filterTelegramAccountsByOwner($('telegram-owner-filter')?.value||'');
   const selectedAccount=data['Telegram 连接账号'].find(a=>String(a.id)===String($('telegram-account-jump')?.value||''));
   if(selectedAccount&&$('telegram-owner-select'))$('telegram-owner-select').value=selectedAccount.assigned_user_id?String(selectedAccount.assigned_user_id):'';
@@ -1351,6 +1351,14 @@ async function testOfflineAlert(button){
  const old=button?.textContent;if(button){button.disabled=true;button.textContent='发送中…'}
  try{const result=await api('/admin/alerts/offline-test',{method:'POST'});const failed=(result.results||[]).filter(x=>!x.ok);if(failed.length)showModal('群组测试通知部分失败',failed.map(x=>`${x.chat_id}: ${x.error}`).join('\n'),true);else showModal('测试通知已发送',`成功发送到 ${result.results?.length||0} 个通知群组。`)}
  catch(e){showModal('测试通知失败',e.message,true)}finally{if(button){button.disabled=false;button.textContent=old||'发送测试通知'}}
+}
+async function reconnectTelegramAccount(id,label){
+ if(!confirm(`重新连接 Telegram Account #${id}（${label}）吗？\n\n将尝试恢复数据库中已保存的授权会话，不会删除客户或聊天记录。`))return;
+ try{
+  await api('/admin/telegram/accounts/'+id+'/reconnect',{method:'POST'});
+  showModal('Telegram 账号已重新连接',`Account #${id} 已恢复连接。`);
+  await loadAdmin();
+ }catch(e){showModal('重新连接失败',e.message,true)}
 }
 async function disconnectTelegramAccount(id,label){
  if(!confirm(`确定取消连接 Telegram Account #${id}（${label}）吗？\n\n只会断开授权会话，客户、聊天记录和资料都会保留。`))return;
@@ -1529,6 +1537,25 @@ async function syncTelegramAccount(id,button){
  }catch(e){showModal('Telegram 同步失败',e.message,true)}
  finally{if(button){button.disabled=false;button.textContent=oldText||'Sync all chats'}}
 }
+function customerAssignAccountOptions(customerId){
+ const userId=$('assign-'+customerId)?.value||'';
+ const customer=(window.xwalletAdminCustomerRows||[]).find(c=>Number(c.id)===Number(customerId));
+ const options=(window.xwalletTelegramAccounts||[]).filter(a=>!a.deleted&&String(a.assigned_user_id||'')===String(userId));
+ const select=$('assign-account-'+customerId);
+ if(!select)return;
+ select.innerHTML='<option value="">Select employee-bound Telegram account</option>'+options.map(a=>`<option value="${a.id}">${esc(a.label)} · Account #${a.id}</option>`).join('');
+ if(options.length===1)select.value=String(options[0].id);
+}
+function customerAssignEmployeeChanged(customerId){customerAssignAccountOptions(customerId)}
+function bulkAssignEmployeeChanged(){
+ const userId=$('bulk-employee')?.value||'';
+ const select=$('bulk-employee-account');if(!select)return;
+ const current=select.value;
+ const options=(window.xwalletTelegramAccounts||[]).filter(a=>!a.deleted&&String(a.assigned_user_id||'')===String(userId));
+ select.innerHTML='<option value="">Select employee-bound Telegram account</option>'+options.map(a=>`<option value="${a.id}">${esc(a.label)} · Account #${a.id}</option>`).join('');
+ if(current&&options.some(a=>String(a.id)===current))select.value=current;
+ else if(options.length===1)select.value=String(options[0].id);
+}
 async function loadAdminCustomers(){
  const selector=$('customer-account-filter');if(!selector)return;
  const account=selector.value;
@@ -1538,13 +1565,14 @@ async function loadAdminCustomers(){
  try{
   const data=await api('/admin/customers?account_id='+encodeURIComponent(account));
   const employeeChoices=hasPermission('customers.assign')?(await api('/admin/users')).filter(u=>u.active && ['employee','chatting','finding','online_service'].includes(u.role)):[];
-  $('bulk-employee').innerHTML='<option value="">Select employee for bulk assignment</option>'+employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('');const batch=$('bulk-employee')?.closest('.batch-toolbar');if(batch)batch.classList.toggle('permission-hidden',!hasPermission('customers.assign'));const syncSelected=$('customer-account-filter')?.parentElement?.querySelector('button');if(syncSelected)syncSelected.classList.toggle('permission-hidden',!hasPermission('telegram.sync'));
+  $('bulk-employee').innerHTML='<option value="">Select employee for bulk assignment</option>'+employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('');$('bulk-employee').onchange=bulkAssignEmployeeChanged;if(!$('bulk-employee-account'))$('bulk-employee').insertAdjacentHTML('afterend','<select id="bulk-employee-account" aria-label="Employee bound Telegram account"><option value="">Select employee-bound Telegram account</option></select>');bulkAssignEmployeeChanged();const batch=$('bulk-employee')?.closest('.batch-toolbar');if(batch)batch.classList.toggle('permission-hidden',!hasPermission('customers.assign'));const syncSelected=$('customer-account-filter')?.parentElement?.querySelector('button');if(syncSelected)syncSelected.classList.toggle('permission-hidden',!hasPermission('telegram.sync'));
+  window.xwalletAdminCustomerRows=data;
   $('customers').innerHTML=data.map(c=>{
    const displayName=c.is_saved_messages?'Saved Messages':(c.name||(c.alias && !/^Customer-\d+/i.test(c.alias) && c.alias!=='@'+(c.telegram_username||'')?c.alias:'Telegram User'));
    const username=c.telegram_username?'@'+c.telegram_username:'';
    const assigned=(c.assigned_to||[]).map(a=>`${esc(a.username)} (User ID ${a.user_id})`).join(', ')||'Unassigned';
    const dialogBadge=c.is_saved_messages?' · Admin private':(c.is_archived?' · Archived':'');
-   const assignmentControls=c.is_saved_messages?'<div class="muted">Saved Messages is shown only to the employee assigned to this Telegram account.</div>':(hasPermission('customers.assign')?`<div class="assign-actions"><select id="assign-${c.id}"><option value="">Select employee account</option>${employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('')}</select><button onclick="assignCustomer(${c.id})">Assign</button><button class="danger" onclick="revokeCustomer(${c.id})">Unassign</button></div>`:'');
+   const assignmentControls=c.is_saved_messages?'<div class="muted">Saved Messages is shown only to the employee assigned to this Telegram account.</div>':(hasPermission('customers.assign')?`<div class="assign-actions"><select id="assign-${c.id}" onchange="customerAssignEmployeeChanged(${c.id})"><option value="">Select employee account</option>${employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('')}</select><select id="assign-account-${c.id}"><option value="">Select employee-bound Telegram account</option></select><button onclick="assignCustomer(${c.id})">Assign</button><button class="danger" onclick="revokeCustomer(${c.id})">Unassign</button></div>`:'');
    return `<div class="item admin-customer-row" data-customer-search="${esc([displayName,c.alias,c.telegram_username?'@'+c.telegram_username:'',c.phone].filter(Boolean).join(' ').toLowerCase())}"><div class="customer-row">${c.is_saved_messages?'':'<input class="customer-select customer-check" type="checkbox" value="'+c.id+'" onchange="updateSelectedCount()" aria-label="Select customer">'}<img id="customer-avatar-${c.id}" class="customer-avatar" alt="Telegram avatar" src="/static/logos/telegram.svg" style="cursor:zoom-in" onerror="this.onerror=null;this.src='/static/logos/telegram.svg'" onclick="openCustomerAvatar(event,${c.id})"><div><b>${esc(displayName)}</b> ${username?`· ${esc(username)}`:''}<span class="muted">${dialogBadge}</span><div class="muted">Phone: ${esc(c.phone||'--')} · Account #${c.account_id}</div><div class="muted">Assigned to: <b>${assigned}</b></div></div></div>${assignmentControls}</div>`;
   }).join('')||'<p class="muted">此 Telegram 账号目前没有客户。</p>';
   const selectAll=$('select-all-customers');if(selectAll)selectAll.checked=false;updateSelectedCount();
@@ -1584,9 +1612,9 @@ async function showLoginLink(username,role='chatting'){const path=(role==='admin
 function selectedCustomerIds(){return Array.from(document.querySelectorAll('.customer-check:checked')).map(el=>Number(el.value)).filter(Number.isFinite)}
 function updateSelectedCount(){const n=selectedCustomerIds().length;const count=$('selected-customer-count');if(count)count.textContent=n+' selected';const all=Array.from(document.querySelectorAll('.customer-check'));if($('select-all-customers'))$('select-all-customers').checked=all.length>0&&n===all.length;}
 function toggleAllCustomers(checked){document.querySelectorAll('.customer-check').forEach(el=>el.checked=checked);updateSelectedCount()}
-async function bulkAssignCustomers(){const ids=selectedCustomerIds(),userId=Number($('bulk-employee').value);if(!ids.length)return showModal('Select customers','Select at least one customer from the current Telegram account.',true);if(!userId)return showModal('Select an employee','Choose the employee who should receive the selected customers.',true);try{const result=await api('/admin/assign/bulk',{method:'POST',body:JSON.stringify({customer_ids:ids,user_id:userId,account_id:Number($('customer-account-filter').value)})});await loadAdminCustomers();showModal('Bulk assignment completed',`${result.count} customer(s) assigned. Existing chat history is preserved.`)}catch(e){showModal('Bulk assignment failed',e.message,true)}}
+async function bulkAssignCustomers(){const ids=selectedCustomerIds(),userId=Number($('bulk-employee').value),boundAccountId=Number($('bulk-employee-account')?.value||0);if(!ids.length)return showModal('Select customers','Select at least one customer from the current Telegram account.',true);if(!userId)return showModal('Select an employee','Choose the employee who should receive the selected customers.',true);if(!boundAccountId||boundAccountId!==Number($('customer-account-filter').value))return showModal('Select employee account','Choose the Telegram account already bound to this employee and matching the selected customer account.',true);try{const result=await api('/admin/assign/bulk',{method:'POST',body:JSON.stringify({customer_ids:ids,user_id:userId,account_id:Number($('customer-account-filter').value)})});await loadAdminCustomers();showModal('Bulk assignment completed',`${result.count} customer(s) assigned. Existing chat history is preserved.`)}catch(e){showModal('Bulk assignment failed',e.message,true)}}
 async function bulkUnassignCustomers(){const ids=selectedCustomerIds();if(!ids.length)return showModal('Select customers','Select at least one customer from the current Telegram account.',true);showModal('Confirm bulk unassignment',`Remove employee assignments from ${ids.length} selected customer(s)? Chat history will be preserved.`,false);$('modal-confirm').onclick=async()=>{try{for(const id of ids)await api('/admin/revoke/'+id,{method:'POST'});await loadAdminCustomers();showModal('Bulk unassignment completed',`${ids.length} customer(s) are now unassigned. Chat history is preserved.`)}catch(e){showModal('Bulk unassignment failed',e.message,true)}}}
-async function assignCustomer(id){const selected=$('assign-'+id).value;if(!selected)return showModal('Select an employee','Choose a Chatting or Finding employee before assigning this customer.',true);try{const result=await api('/admin/assign',{method:'POST',body:JSON.stringify({customer_id:id,user_id:Number(selected)})});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('Customer assigned',`Customer #${id} is now assigned to ${result.username} (User ID ${result.public_user_id||result.user_id}). The employee can refresh the Chat Workspace to see the customer.`)}catch(e){showModal('Assignment failed',e.message,true)}}
+async function assignCustomer(id){const selected=$('assign-'+id).value,accountId=Number($('assign-account-'+id)?.value||0),customer=(window.xwalletAdminCustomerRows||[]).find(c=>Number(c.id)===Number(id));if(!selected)return showModal('Select an employee','Choose a Chatting or Finding employee before assigning this customer.',true);if(!accountId||accountId!==Number(customer?.account_id))return showModal('Select employee account','Choose the Telegram account already bound to this employee and matching this customer.',true);try{const result=await api('/admin/assign',{method:'POST',body:JSON.stringify({customer_id:id,user_id:Number(selected)})});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('Customer assigned',`Customer #${id} is now assigned to ${result.username} (User ID ${result.public_user_id||result.user_id}). The employee can refresh the Chat Workspace to see the customer.`)}catch(e){showModal('Assignment failed',e.message,true)}}
 async function revokeCustomer(id){try{await api('/admin/revoke/'+id,{method:'POST'});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('Assignment removed','The customer is no longer assigned. Chat history has been preserved.')}catch(e){showModal('Operation failed',e.message,true)}}
 async function beginTelegram(){
  const phone=$('phone').value.trim();
