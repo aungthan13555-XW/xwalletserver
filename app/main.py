@@ -652,11 +652,12 @@ def can_access(db: Session, user: User, customer_id: int):
     customer = db.get(Customer, customer_id)
     if not customer: return False
     if user.role in ('superadmin','admin'): return True
-    # A bound Telegram account grants access only to that account's Saved
-    # Messages. Ordinary customer conversations require an active assignment.
+    # A Telegram account binding only controls which account appears in the
+    # employee's account selector. It does NOT grant access to every customer
+    # under that account. Ordinary customer access always requires an active
+    # customer-level assignment. Saved Messages remain private to admins.
     if customer.is_saved_messages:
-        account = db.get(TgAccount, customer.account_id)
-        return bool(account and account.assigned_user_id == user.id and account.status != 'deleted')
+        return False
     return db.query(Assignment).filter_by(
         customer_id=customer_id, user_id=user.id, active=True
     ).first() is not None
@@ -1502,11 +1503,9 @@ def my_telegram_accounts(db: Session = Depends(get_db), user: User = Depends(cur
 def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
           db:Session=Depends(get_db), user:User=Depends(current_user)):
     q = db.query(Customer)
-    # Admin workspace can be scoped to one employee through the Telegram
-    # accounts explicitly bound to that employee. This intentionally uses
-    # telegram_accounts.assigned_user_id (the binding source of truth), not
-    # individual customer assignments, so every conversation under those
-    # accounts is visible when the employee is selected.
+    # When an administrator selects an employee, show only customers with
+    # an active customer-level assignment to that employee. Telegram account
+    # binding alone must never expose every customer under the account.
     if user.role == 'superadmin' and employee_id is None:
         # Keep the super-admin workspace empty until an employee is selected;
         # never mix every employee's Telegram conversations into one inbox.
@@ -1517,49 +1516,49 @@ def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
         target = db.query(User).filter(User.id == employee_id).first()
         if not target or target.role not in ('employee', 'chatting', 'finding', 'online_service'):
             raise HTTPException(404, 'Employee account not found')
-        # Admin workspace follows active customer assignments, not only
-        # Telegram-account ownership. Saved Messages remain account-private.
-        assigned_ids = [row[0] for row in db.query(Assignment.customer_id).filter_by(
-            user_id=target.id, active=True
+        assigned_ids = [row[0] for row in db.query(Assignment.customer_id).filter(
+            Assignment.user_id == target.id,
+            Assignment.active.is_(True)
         ).all()]
         account_ids = [row[0] for row in db.query(TgAccount.id).filter(
-            TgAccount.assigned_user_id == target.id, TgAccount.status != 'deleted'
+            TgAccount.assigned_user_id == target.id,
+            TgAccount.status != 'deleted'
         ).all()]
-        visibility_terms = []
+        employee_terms = []
         if assigned_ids:
-            visibility_terms.append(Customer.id.in_(assigned_ids))
+            employee_terms.append(Customer.id.in_(assigned_ids))
+        # Preserve the employee's existing Saved Messages row while keeping
+        # all ordinary customer conversations assignment-scoped.
         if account_ids:
-            visibility_terms.append(and_(
+            employee_terms.append(and_(
                 Customer.is_saved_messages.is_(True),
                 Customer.account_id.in_(account_ids)
             ))
-        q = q.filter(or_(*visibility_terms) if visibility_terms else False)
-        if account_id is not None:
-            q = q.filter(Customer.account_id == account_id)
+        q = q.filter(or_(*employee_terms) if employee_terms else False)
     elif user.role not in ('superadmin', 'admin'):
-        # Account selection is a scope restriction, never an authorization
-        # grant. Ordinary conversations require an active assignment;
-        # bound accounts expose only their own Saved Messages.
+        # An employee may switch only among Telegram accounts bound to their own user.
+        # When an account is selected, show that account's complete conversation list,
+        # so the inbox and message history always switch together.
         account_rows = db.query(TgAccount.id).filter(
             TgAccount.assigned_user_id == user.id, TgAccount.status != 'deleted'
         ).all()
         account_ids = [row[0] for row in account_rows]
-        if account_id is not None and account_id not in account_ids:
-            raise HTTPException(403, 'This Telegram account is not assigned to your employee account')
-        assigned_ids = [row[0] for row in db.query(Assignment.customer_id).filter_by(
-            user_id=user.id, active=True
-        ).all()]
-        access_terms = []
-        if assigned_ids:
-            access_terms.append(Customer.id.in_(assigned_ids))
-        if account_ids:
-            access_terms.append(and_(
-                Customer.is_saved_messages.is_(True),
-                Customer.account_id.in_(account_ids)
-            ))
-        q = q.filter(or_(*access_terms) if access_terms else False)
         if account_id is not None:
+            if account_id not in account_ids:
+                raise HTTPException(403, 'This Telegram account is not assigned to your employee account')
             q = q.filter(Customer.account_id == account_id)
+        elif user.role == 'online_service':
+            q = q.filter(Customer.account_id.in_(account_ids) if account_ids else False)
+        else:
+            assigned_ids = [a.customer_id for a in db.query(Assignment.customer_id).filter_by(
+                user_id=user.id, active=True
+            ).all()]
+            access_terms = []
+            if assigned_ids:
+                access_terms.append(Customer.id.in_(assigned_ids))
+            if account_ids:
+                access_terms.append(and_(Customer.is_saved_messages.is_(True), Customer.account_id.in_(account_ids)))
+            q = q.filter(or_(*access_terms) if access_terms else False)
     customers = q.all()
     if not customers:
         return []
