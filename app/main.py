@@ -652,12 +652,15 @@ def can_access(db: Session, user: User, customer_id: int):
     customer = db.get(Customer, customer_id)
     if not customer: return False
     if user.role in ('superadmin','admin'): return True
-    # A Telegram account binding only controls which account appears in the
-    # employee's account selector. It does NOT grant access to every customer
-    # under that account. Ordinary customer access always requires an active
-    # customer-level assignment. Saved Messages remain private to admins.
+    # Saved Messages belongs to the Telegram account itself. Employees may
+    # access only the Saved Messages row for an account explicitly bound to them.
+    # Account binding does not grant access to ordinary customer conversations.
     if customer.is_saved_messages:
-        return False
+        return db.query(TgAccount).filter(
+            TgAccount.id == customer.account_id,
+            TgAccount.assigned_user_id == user.id,
+            TgAccount.status != 'deleted'
+        ).first() is not None
     return db.query(Assignment).filter_by(
         customer_id=customer_id, user_id=user.id, active=True
     ).first() is not None

@@ -1212,11 +1212,15 @@ async def send_message(account_id: int, customer: Customer, text: str):
 
 
 async def send_media(account_id: int, customer: Customer, file_path: str, caption: str = ''):
+    is_saved_messages = bool(getattr(customer, 'is_saved_messages', False))
     client = _clients.get(account_id)
+    if is_saved_messages and (not client or not client.is_connected()):
+        client = await _ensure_saved_messages_client(account_id)
     if not client or not client.is_connected():
         raise RuntimeError('Telegram account is offline; reconnect from admin panel')
     async with _account_send_semaphore(account_id):
-        peer = await client.get_input_entity(int(customer.telegram_peer_id))
+        # Saved Messages is the authenticated Telegram account's self-chat.
+        peer = await client.get_me(input_peer=True) if is_saved_messages else await client.get_input_entity(int(customer.telegram_peer_id))
         ext = os.path.splitext(file_path)[1].lower()
         is_voice = ext in ('.ogg', '.opus')
         sent = await client.send_file(peer, file_path, caption=caption or None, voice_note=is_voice)
