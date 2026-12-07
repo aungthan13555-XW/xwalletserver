@@ -852,10 +852,79 @@ function observeCustomerGalleryCards(){
  customerGalleryObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const card=entry.target,id=String(card.dataset.mediaId);customerGalleryObserver.unobserve(card);const item=customerGalleryItems.find(row=>String(row.id)===id);if(item&&!customerGalleryInFlight.has(id)){customerGalleryInFlight.add(id);hydrateCustomerMediaGallery([item]).finally(()=>customerGalleryInFlight.delete(id));}}},{root:grid,rootMargin:'280px'});
  cards.forEach(card=>customerGalleryObserver.observe(card));
 }
+let customerGalleryActiveDownloads=0;
+const customerGalleryDownloadQueue=[];
+const customerGalleryQueuedIds=new Set();
+const CUSTOMER_GALLERY_MAX_DOWNLOADS=3;
+function setCustomerGalleryCardMedia(item,url){
+ const key=String(item.id),card=document.getElementById('gallery-media-'+item.id);
+ customerGalleryObjectUrls.set(key,url);
+ if(!card)return;
+ const date=card.querySelector('.media-gallery-date')?.outerHTML||'';
+ card.innerHTML=(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`)+date;
+}
+function setCustomerGalleryCardError(item){
+ const card=document.getElementById('gallery-media-'+item.id);if(!card)return;
+ const date=card.querySelector('.media-gallery-date')?.outerHTML||'';
+ card.innerHTML=`<div class="media-gallery-placeholder">${item.kind==='video'?'▶ Video':'▧ Photo'}<br>Could not load<br><button type="button" class="secondary" style="margin-top:7px;padding:5px 10px" onclick="event.stopPropagation();retryCustomerGalleryMedia(${Number(item.id)})">Retry</button></div>`+date;
+}
+async function loadOneCustomerGalleryMedia(item){
+ const key=String(item.id);
+ try{
+  // Reuse the same persistent IndexedDB media cache used by chat previews.
+  let blob=await readPersistentMediaBlob(item.id);
+  if(!blob){
+   await refreshSessionIfNeeded();
+   const response=await fetch(item.media_url,{headers:{Authorization:'Bearer '+token}});
+   if(response.status===401||response.status===403){
+    const raw=await response.clone().text().catch(()=> '');
+    if(/another device/i.test(raw))handleForcedLogout('other-device');
+    else if(/account disabled/i.test(raw))handleForcedLogout('disabled');
+    throw new Error('Session expired or access denied');
+   }
+   if(!response.ok)throw new Error('Media request returned HTTP '+response.status);
+   blob=await response.blob();
+   if(!blob||!blob.size)throw new Error('Empty media response');
+   await writePersistentMediaBlob(item.id,blob);
+  }
+  const url=URL.createObjectURL(blob);
+  setCustomerGalleryCardMedia(item,url);
+ }catch(e){
+  console.warn('Historical media unavailable',item.id,e.message);
+  setCustomerGalleryCardError(item);
+ }finally{
+  customerGalleryQueuedIds.delete(key);
+ }
+}
+function drainCustomerGalleryDownloadQueue(){
+ while(customerGalleryActiveDownloads<CUSTOMER_GALLERY_MAX_DOWNLOADS&&customerGalleryDownloadQueue.length){
+  const job=customerGalleryDownloadQueue.shift();
+  customerGalleryActiveDownloads++;
+  loadOneCustomerGalleryMedia(job.item).then(job.resolve).finally(()=>{
+   customerGalleryActiveDownloads--;
+   drainCustomerGalleryDownloadQueue();
+  });
+ }
+}
 async function hydrateCustomerMediaGallery(items){
- const pending=(items||[]).filter(item=>!customerGalleryObjectUrls.has(String(item.id)));let cursor=0;
- const worker=async()=>{while(cursor<pending.length){const item=pending[cursor++];try{await refreshSessionIfNeeded();const response=await fetch(item.media_url,{headers:{Authorization:'Bearer '+token}});if(!response.ok)continue;const url=URL.createObjectURL(await response.blob());customerGalleryObjectUrls.set(String(item.id),url);const card=document.getElementById('gallery-media-'+item.id);if(card){const date=card.querySelector('.media-gallery-date')?.outerHTML||'';card.innerHTML=(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`)+date;}}catch(e){console.warn('Historical media unavailable',item.id,e.message)}}};
- await Promise.all(Array.from({length:Math.min(3,pending.length)},worker));
+ const jobs=[];
+ for(const item of (items||[])){
+  const key=String(item.id);
+  if(customerGalleryObjectUrls.has(key)||customerGalleryQueuedIds.has(key))continue;
+  customerGalleryQueuedIds.add(key);
+  jobs.push(new Promise(resolve=>{
+   customerGalleryDownloadQueue.push({item,resolve});
+  }));
+ }
+ drainCustomerGalleryDownloadQueue();
+ await Promise.all(jobs);
+}
+function retryCustomerGalleryMedia(messageId){
+ const item=customerGalleryItems.find(row=>Number(row.id)===Number(messageId));
+ if(!item||customerGalleryQueuedIds.has(String(messageId)))return;
+ const card=document.getElementById('gallery-media-'+messageId);
+ if(card)card.innerHTML=`<div class="media-gallery-placeholder">${item.kind==='video'?'▶ Video':'▧ Photo'}<br>Retrying…</div>`+(card.querySelector('.media-gallery-date')?.outerHTML||'');
+ hydrateCustomerMediaGallery([item]);
 }
 async function loadMoreCustomerMediaGallery(){
  const button=$('media-gallery-more');if(!button||!customerGalleryHasMore)return;button.disabled=true;button.textContent='Loading…';
