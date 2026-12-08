@@ -341,26 +341,12 @@ def _clear_auth_failures(key: str):
         _AUTH_FAILURES.pop(key, None)
 
 def request_client_ip(request: Request) -> str:
-    # Railway terminates the public connection at its edge proxy. The public
-    # visitor IP is forwarded to the application in proxy headers; client.host
-    # can otherwise be the proxy address and will not match EmployeeIPRule.
-    # Railway overwrites these forwarding headers at its ingress.
-    candidates = []
-    real_ip = request.headers.get('x-real-ip', '').strip()
-    if real_ip:
-        candidates.append(real_ip)
-    forwarded_for = request.headers.get('x-forwarded-for', '')
-    if forwarded_for:
-        # The first entry is the originating client in Railway's forwarded chain.
-        candidates.extend(part.strip() for part in forwarded_for.split(',') if part.strip())
-    if request.client and request.client.host:
-        candidates.append(request.client.host)
-    for raw in candidates:
-        try:
-            return str(ipaddress.ip_address(raw.strip().strip('"')))
-        except ValueError:
-            continue
-    return ''
+    # Uvicorn/Railway proxy handling supplies the peer address in client.host.
+    raw = request.client.host if request.client else ''
+    try:
+        return str(ipaddress.ip_address(raw))
+    except ValueError:
+        return ''
 
 def enforce_employee_ip_policy(db: Session, user: User, request: Request):
     if user.role not in ('employee', 'chatting', 'finding', 'online_service'):
@@ -375,35 +361,6 @@ def enforce_employee_ip_policy(db: Session, user: User, request: Request):
         raise HTTPException(403, 'This IP address is blocked for this employee account.')
     if allowed and ip not in allowed:
         raise HTTPException(403, 'This employee account can only log in from an approved IP address.')
-
-def enforce_employee_page_ip_policy(username: str, request: Request):
-    # Employee-specific login URLs are checked before returning the HTML page,
-    # so a blocked employee cannot even open their login screen from that IP.
-    db = SessionLocal()
-    try:
-        user = db.query(User).filter(func.lower(User.username) == username.strip().lower()).first()
-        if user is not None:
-            enforce_employee_ip_policy(db, user, request)
-    finally:
-        db.close()
-
-def enforce_global_employee_block_for_page(request: Request):
-    # The generic root login page has no username yet, so apply all employee
-    # block rules globally there. Named employee links additionally enforce
-    # that employee's own allow-list below.
-    ip = request_client_ip(request)
-    if not ip:
-        raise HTTPException(403, 'Unable to verify your login IP. Contact an administrator.')
-    db = SessionLocal()
-    try:
-        blocked = db.query(EmployeeIPRule.id).filter(
-            EmployeeIPRule.rule_type == 'block',
-            EmployeeIPRule.ip_address == ip
-        ).first()
-        if blocked:
-            raise HTTPException(403, 'Access denied: this IP address is blocked.')
-    finally:
-        db.close()
 
 class LoginIn(BaseModel): username: str = Field(min_length=1, max_length=80); password: str = Field(min_length=1, max_length=128); expected_role: str = ''; expected_username: str = ''
 class TwoFactorVerifyIn(BaseModel): challenge_token: str = Field(min_length=20, max_length=4096); code: str = Field(min_length=6, max_length=8)
@@ -520,17 +477,14 @@ async def shutdown_employee_alerts():
 
 
 @app.get('/')
-def home(request: Request):
-    enforce_global_employee_block_for_page(request)
-    return FileResponse('static/index.html')
+def home(): return FileResponse('static/index.html')
 
 @app.get('/superadmin-login')
 def superadmin_login_page(): return FileResponse('static/index.html')
 
 @app.get('/login/{username}')
-def employee_login_link(username: str, request: Request):
-    # Reject blocked/non-approved IPs before the employee login HTML is served.
-    enforce_employee_page_ip_policy(username, request)
+def employee_login_link(username: str):
+    # Chatting employee link; username is prefilled but never grants access by itself.
     return FileResponse('static/index.html')
 
 @app.get('/admin-login/{username}')
@@ -540,15 +494,13 @@ def administrator_login_link(username: str):
     return FileResponse('static/index.html')
 
 @app.get('/finding/{username}')
-def finding_login_link(username: str, request: Request):
-    # Finding employee link uses the same employee IP gate before serving HTML.
-    enforce_employee_page_ip_policy(username, request)
+def finding_login_link(username: str):
+    # Finding employee link uses a distinct route and brand, but still requires credentials.
     return FileResponse('static/index.html')
 
 @app.get('/online-service/{username}')
-def online_service_login_link(username: str, request: Request):
-    # Online Service employee link is also gated before serving HTML.
-    enforce_employee_page_ip_policy(username, request)
+def online_service_login_link(username: str):
+    # Shared Telegram inbox for Online Service staff; credentials are still required.
     return FileResponse('static/index.html')
 
 
@@ -560,10 +512,6 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     auth_key = _auth_bucket(request, submitted_username)
     _check_auth_limit(auth_key)
     user = db.query(User).filter(func.lower(User.username) == submitted_username.lower()).first()
-    if user is not None:
-        # Apply IP policy before password verification so blocked IPs cannot
-        # authenticate or start a 2FA challenge.
-        enforce_employee_ip_policy(db, user, request)
 
     # Recovery path for the environment-configured bootstrap super administrator.
     # This only works when the submitted password exactly matches Railway's
@@ -616,6 +564,7 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(403, 'This login page is reserved for a different account type. Open your own login link.')
     if expected_username and user.username.strip().lower() != expected_username.lower():
         raise HTTPException(403, 'This login link belongs to a different username. Open your own login link.')
+    enforce_employee_ip_policy(db, user, request)
     if user.totp_enabled:
         return {'requires_2fa': True, 'challenge_token': create_2fa_challenge(user.id), 'username': user.username}
     # Lock the account row so two near-simultaneous logins cannot both create
