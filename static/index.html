@@ -974,6 +974,17 @@ async function openCustomer(id){
  savedMessagesGroupMode=false;
  const loadId=++activeMessageLoad;activeCustomer=id;activeLastMessageId=0;
  const c=customers.find(x=>Number(x.id)===Number(id));
+ // Mark the selected customer as read immediately, before loading cached or remote
+ // history. The previous flow waited for message retrieval, leaving the red badge
+ // visible while the conversation was already open.
+ if(c){c.unread=0;}
+ const readPromise=api('/customers/'+id+'/read',{method:'POST'}).then(async()=>{
+  if(loadId===activeMessageLoad&&Number(activeCustomer)===Number(id)){
+   const current=customers.find(x=>Number(x.id)===Number(id));
+   if(current)current.unread=0;
+   await renderInbox();
+  }
+ }).catch(e=>console.warn('Could not mark selected customer as read:',e.message));
  $('chathead').innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div style="display:flex;align-items:center;gap:10px;min-width:0"><img id="chat-header-avatar-${id}" class="customer-avatar" src="/static/logos/telegram.svg" alt="Customer avatar" style="width:36px;height:36px;min-width:36px;border-radius:50%;object-fit:cover;cursor:zoom-in" onclick="openCustomerAvatar(event,${id})"><b>${esc(c?.alias||('Customer '+id))}${c?.profile_marked?' ✓':''}</b></div>${c?.business_label?`<span class="business-label-badge">${esc(c.business_label)}</span>`:''}<button type="button" class="secondary" style="flex:0 0 auto;padding:7px 10px" onclick="openCustomerMediaGallery(${id})">▦ Photos & Videos</button></div>`;
  (async()=>{try{let url=inboxAvatarUrls.get(String(id));if(!url){const r=await fetch('/api/customers/'+id+'/avatar',{headers:{Authorization:'Bearer '+token},cache:'no-store'});if(!r.ok)return;url=URL.createObjectURL(await r.blob());inboxAvatarUrls.set(String(id),url);}const img=$('chat-header-avatar-'+id);if(img)img.src=url;}catch(e){}})();
  $('messages').innerHTML='';
@@ -1015,7 +1026,6 @@ async function openCustomer(id){
     activeLastMessageId=ms.reduce((max,item)=>Math.max(max,Number(item.id)||0),0);
     writeCustomerMessageCache(id,ms).catch(()=>{});
    }
-   api('/customers/'+id+'/read',{method:'POST'}).then(()=>{if(loadId===activeMessageLoad&&Number(activeCustomer)===Number(id))renderInbox().catch(()=>{});}).catch(()=>{});
    loadTags().catch(e=>console.warn('Customer tags load failed:',e.message));
    const status=await api('/customers/'+id+'/messages/sync-status');
    if(['pending','queued','running'].includes(status.status))startCustomerHistoryMonitor(id,loadId,activeLastMessageId);
