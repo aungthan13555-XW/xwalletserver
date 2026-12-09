@@ -286,27 +286,48 @@ if _configured_origins:
         max_age=600,
     )
 
+_GLOBAL_IP_BLOCK_CACHE: dict[str, tuple[float, bool]] = {}
+_GLOBAL_IP_BLOCK_CACHE_LOCK = threading.Lock()
+_GLOBAL_IP_BLOCK_CACHE_TTL = 1.0
+
+def _invalidate_global_ip_block_cache(ip: str):
+    with _GLOBAL_IP_BLOCK_CACHE_LOCK:
+        _GLOBAL_IP_BLOCK_CACHE.pop(ip, None)
+
 @app.middleware('http')
 async def add_security_headers(request: Request, call_next):
-    # A blocked IP is denied at the site edge, not merely at the employee
-    # password endpoint. This covers the login page, static assets and APIs.
-    # Super Admin and other accounts are also unreachable from a blocked IP,
-    # matching the administrator's site-wide blacklist requirement.
+    # Enforce blocked employee IPs before serving login HTML, static assets or APIs.
+    # Resolve the visitor IP from Railway's forwarded headers, then use the indexed
+    # ip_address lookup rather than loading every blocked IP on every HTTP request.
     if request.url.path not in ('/api/health', '/api/health/ready'):
         client_ip = request_client_ip(request)
         if client_ip:
             try:
-                with SessionLocal() as ip_db:
-                    blocked_ips = {
-                        row[0] for row in ip_db.query(EmployeeIPRule.ip_address)
-                        .filter(EmployeeIPRule.rule_type == 'block').distinct().all()
-                    }
-                if client_ip in blocked_ips:
+                now_mono = time.monotonic()
+                with _GLOBAL_IP_BLOCK_CACHE_LOCK:
+                    cached = _GLOBAL_IP_BLOCK_CACHE.get(client_ip)
+                    if cached and now_mono - cached[0] < _GLOBAL_IP_BLOCK_CACHE_TTL:
+                        is_blocked = cached[1]
+                    else:
+                        is_blocked = None
+                if is_blocked is None:
+                    with SessionLocal() as ip_db:
+                        is_blocked = ip_db.query(EmployeeIPRule.id).filter(
+                            EmployeeIPRule.rule_type == 'block',
+                            EmployeeIPRule.ip_address == client_ip
+                        ).first() is not None
+                    with _GLOBAL_IP_BLOCK_CACHE_LOCK:
+                        _GLOBAL_IP_BLOCK_CACHE[client_ip] = (now_mono, bool(is_blocked))
+                        if len(_GLOBAL_IP_BLOCK_CACHE) > 2048:
+                            cutoff = now_mono - _GLOBAL_IP_BLOCK_CACHE_TTL
+                            for key, value in list(_GLOBAL_IP_BLOCK_CACHE.items()):
+                                if value[0] < cutoff:
+                                    _GLOBAL_IP_BLOCK_CACHE.pop(key, None)
+                if is_blocked:
                     from fastapi.responses import PlainTextResponse
-                    return PlainTextResponse('Access denied.', status_code=403)
+                    return PlainTextResponse('Access denied. This IP address is blocked.', status_code=403)
             except Exception as exc:
-                # Fail closed: do not silently bypass the blacklist if its
-                # backing database cannot be checked.
+                # Fail closed: a database lookup failure must never bypass the blacklist.
                 print('global IP blacklist check failed:', type(exc).__name__)
                 from fastapi.responses import PlainTextResponse
                 return PlainTextResponse('Access temporarily unavailable.', status_code=503)
@@ -363,13 +384,27 @@ def _clear_auth_failures(key: str):
         _AUTH_FAILURES.pop(key, None)
 
 def request_client_ip(request: Request) -> str:
-    # Docker starts Uvicorn with proxy-header support. Railway's ingress supplies
-    # the original client address; request.client.host is the normalized peer IP.
-    raw = request.client.host if request.client else ''
-    try:
-        return str(ipaddress.ip_address(raw))
-    except ValueError:
-        return ''
+    # Railway terminates public traffic at its ingress proxy. Prefer the original
+    # visitor address forwarded by Railway; request.client.host may be the proxy.
+    candidates = []
+    real_ip = request.headers.get('x-real-ip', '').strip()
+    if real_ip:
+        candidates.append(real_ip)
+    forwarded_for = request.headers.get('x-forwarded-for', '')
+    if forwarded_for:
+        # The left-most address is the originating client in the forwarded chain.
+        candidates.extend(part.strip() for part in forwarded_for.split(',') if part.strip())
+    if request.client and request.client.host:
+        candidates.append(request.client.host)
+    for raw in candidates:
+        try:
+            parsed = ipaddress.ip_address(raw.strip().strip('"'))
+            if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped:
+                parsed = parsed.ipv4_mapped
+            return str(parsed)
+        except ValueError:
+            continue
+    return ''
 
 def enforce_employee_ip_policy(db: Session, user: User, request: Request):
     if user.role not in ('employee', 'chatting', 'finding', 'online_service'):
@@ -2686,6 +2721,7 @@ def add_employee_ip_rule(data: dict, db: Session = Depends(get_db), actor: User 
         return {'ok': True, 'id': existing.id, 'existing': True}
     row = EmployeeIPRule(user_id=user_id, ip_address=ip, rule_type=rule_type, note=str(data.get('note', '') or '')[:255])
     db.add(row); db.commit(); db.refresh(row)
+    _invalidate_global_ip_block_cache(ip)
     audit(db, actor, 'employee.ip_rule.add', 'user', user_id, f'{rule_type}:{ip}')
     return {'ok': True, 'id': row.id}
 
@@ -2696,7 +2732,9 @@ def delete_employee_ip_rule(rule_id: int, db: Session = Depends(get_db), actor: 
     row = db.get(EmployeeIPRule, rule_id)
     if not row: raise HTTPException(404, 'IP rule not found')
     audit(db, actor, 'employee.ip_rule.delete', 'user', row.user_id, f'{row.rule_type}:{row.ip_address}')
+    ip = row.ip_address
     db.delete(row); db.commit()
+    _invalidate_global_ip_block_cache(ip)
     return {'ok': True}
 
 @app.get('/api/admin/stats')
