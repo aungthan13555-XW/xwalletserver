@@ -252,7 +252,7 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #customer-media-gallery .media-gallery-item video {display:block;width:100%;height:100%;object-fit:contain!important;background:#080f1b;}
 #customer-media-gallery .media-gallery-item .media-gallery-date {z-index:2;padding:16px 7px 6px;background:linear-gradient(transparent,#000c);}
 @media(max-width:600px){#customer-media-gallery .media-gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#customer-media-gallery .media-gallery-item{height:180px;min-height:180px}}
-#customer-context-menu{display:none;position:fixed;z-index:100900;min-width:210px;padding:6px;background:#172332;border:1px solid #3a526e;border-radius:10px}#customer-context-menu.visible{display:block}#customer-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e6edf7;padding:10px 12px;border-radius:6px}#customer-context-menu button:hover{background:#2b3b50}.inbox-customer-item.is-pinned{border-left:3px solid #d8ad4d}.inbox-customer-item.is-manual-unread{border-right:2px solid rgba(229,72,77,.65)}.inbox-customer-item.is-selected{background:rgba(44,104,175,.28);outline:1px solid rgba(91,151,230,.55)}</style></head><body><div id="login" class="card" style="max-width:420px;margin:8vh auto"><h1 id="loginbrand">X-WALLET CHATTING</h1><p class="muted">公司客服系统 · 独立员工登录</p><label>用户名</label><input id="username" name="xwallet_login_identity" autocomplete="off" autocapitalize="none" spellcheck="false"><label>密码</label><input id="password" name="xwallet_login_secret" type="password" autocomplete="new-password"><button id="login-button" onclick="login()">登录</button><div id="twofa-step"><label>Google Authenticator 验证码</label><input id="login-2fa-code" inputmode="numeric" autocomplete="one-time-code" placeholder="输入 6 位验证码"><button onclick="verifyLogin2FA()">验证并登录</button></div><p id="loginerr" class="muted"></p></div>
+#customer-context-menu{display:none;position:fixed;z-index:100900;min-width:210px;padding:6px;background:#172332;border:1px solid #3a526e;border-radius:10px}#customer-context-menu.visible{display:block}#customer-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e6edf7;padding:10px 12px;border-radius:6px}#customer-context-menu button:hover{background:#2b3b50}.inbox-customer-item.is-pinned{border-left:3px solid #d8ad4d}.inbox-customer-item.is-selected{background:rgba(44,104,175,.28);outline:1px solid rgba(91,151,230,.55)}</style></head><body><div id="login" class="card" style="max-width:420px;margin:8vh auto"><h1 id="loginbrand">X-WALLET CHATTING</h1><p class="muted">公司客服系统 · 独立员工登录</p><label>用户名</label><input id="username" name="xwallet_login_identity" autocomplete="off" autocapitalize="none" spellcheck="false"><label>密码</label><input id="password" name="xwallet_login_secret" type="password" autocomplete="new-password"><button id="login-button" onclick="login()">登录</button><div id="twofa-step"><label>Google Authenticator 验证码</label><input id="login-2fa-code" inputmode="numeric" autocomplete="one-time-code" placeholder="输入 6 位验证码"><button onclick="verifyLogin2FA()">验证并登录</button></div><p id="loginerr" class="muted"></p></div>
 <div id="app" class="layout hidden"><aside class="side"><h2 id="brandname">X-WALLET SERVER</h2><button id="inboxnav" onclick="show('inbox')">💬 聊天工作台</button><button id="adminnav" onclick="show('admin')">⚙ 管理后台</button><button id="channelsnav" onclick="show('channels')">🔗 社交平台快捷入口</button><button id="logoutnav" onclick="logout()">退出登录</button><p id="who" class="muted"></p></aside><main class="main"><div class="main-top"><div class="top-actions"><button id="theme-toggle" class="tool-button secondary" onclick="toggleTheme()" title="Light / Dark">☀︎ Light / ☾ Dark</button><button id="language-toggle" class="tool-button secondary" onclick="toggleLanguage()">中文 / English</button><button id="notify-toggle" class="icon-action hidden" onclick="toggleNotifications()" title="Notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notify-count" class="notification-count hidden">0</span></button><button id="sound-toggle" class="icon-action hidden" onclick="toggleSound()" title="Sound on/off" aria-label="Sound on/off"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a5 5 0 0 1 0 6M17.5 6.5a9 9 0 0 1 0 11"/></svg></button><button id="securitybtn" class="secondary" onclick="open2FASettings()">🔐 2FA 安全设置</button><div id="userpill" class="user-pill"></div><div id="notification-pop" class="notification-pop hidden"><div class="row"><b>Notifications</b><button class="secondary" onclick="clearNotifications()">Clear</button></div><div id="notification-list" class="muted">No new customers.</div></div></div></div><section id="inbox"><h1>聊天工作台</h1><div class="row"><input id="search" placeholder="搜索客户编号 / 昵称" oninput="renderInbox()"><select id="filter" onchange="renderInbox()"><option value="all">全部</option><option value="unread">未读</option><option value="unreplied">未回</option><option value="archived">Archived</option></select><select id="inbox-employee-filter" class="hidden" style="max-width:360px" onchange="changeInboxEmployee(this.value)"><option value="">选择员工账号</option></select><select id="inbox-account-filter" class="hidden" style="max-width:360px" onchange="changeInboxAccount(this.value)"><option value="">选择已绑定的 Telegram 账号</option></select></div><div class="chatlayout"><div class="list" id="inboxlist"></div><div class="messages"><div id="chathead">选择一个客户</div><div id="messages" style="height:48vh;overflow:auto"></div><textarea id="compose" placeholder="输入消息..." rows="3"></textarea><div id="clipboard-preview"></div>
 <div class="chat-tools">
  <input id="attach-file" type="file" accept="image/*,video/*,audio/*,.ogg,.opus,.oga,.m4a,.mp3,.wav" class="hidden" onchange="previewAttachment()">
@@ -316,7 +316,7 @@ const superadminRoute=decodedPath==='/'||decodedPath==='/superadmin-login';
 // A distinct sessionStorage key per employee link, plus a dedicated admin key.
 // sessionStorage survives refresh but is not shared between browser tabs.
 const sessionKey='xwallet_session_v5:'+ (employeeRoute?expectedRole+':'+expectedUsername.trim().toLowerCase():'superadmin');
-let token=localStorage.getItem(sessionKey), me=null, activeCustomer=null, activeLastMessageId=0, activeRefreshInFlight=null, customers=[], pending2FA=null, mediaObjectUrls=[], mediaPreviewCache=new Map(), mediaHydrationInFlight=new Set(), mediaUnavailable=new Set();
+let token=localStorage.getItem(sessionKey), me=null, activeCustomer=null, activeLastMessageId=0, activeRefreshInFlight=null, customers=[], readCursorByCustomer=new Map(), pending2FA=null, mediaObjectUrls=[], mediaPreviewCache=new Map(), mediaHydrationInFlight=new Set(), mediaUnavailable=new Set();
 let presenceKey=localStorage.getItem(sessionKey+':presence')||('p_'+(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)));
 let tokenRefreshAt=Date.now(), tokenRefreshInFlight=null;
 let savedMessagesGroupMode=false, savedMessagesGroupIds=[], savedMessagesGroupLoadPromise=null, savedMessagesGroupCache=null, savedMessagesGroupCacheKey='';localStorage.setItem(sessionKey+':presence',presenceKey);
@@ -508,11 +508,17 @@ async function renderInbox(){
   const incoming=f==='all'?allIncoming:await api(inboxApiUrl(f));
   savedMessagesGroupIds=allIncoming.filter(c=>c.is_saved_messages).map(c=>Number(c.id));
   customers=incoming.filter(c=>!c.is_saved_messages);
-  // An open conversation is treated as read in the employee workspace; do not
-  // resurrect a stale red badge from an overlapping inbox poll.
-  if(activeCustomer&&!savedMessagesGroupMode){
-   const openedCustomer=customers.find(c=>Number(c.id)===Number(activeCustomer));
-   if(openedCustomer){openedCustomer.unread=0;openedCustomer.manual_unread=false;}
+  // Ignore stale inbox responses that started before the employee opened a chat.
+  // Keep the red badge cleared until a genuinely newer message arrives.
+  for(const item of customers){
+   const readCursor=readCursorByCustomer.get(Number(item.id));
+   if(readCursor!==undefined){
+    if(Number(item.last_message_id||0)<=readCursor){
+     item.unread=0;item.manual_unread=false;
+    }else{
+     readCursorByCustomer.delete(Number(item.id));
+    }
+   }
   }
   if(activeCustomer&&!savedMessagesGroupMode){
    const activeMeta=allIncoming.find(c=>Number(c.id)===Number(activeCustomer));
@@ -983,6 +989,8 @@ async function openCustomer(id){
  savedMessagesGroupMode=false;
  const loadId=++activeMessageLoad;activeCustomer=id;activeLastMessageId=0;
  const c=customers.find(x=>Number(x.id)===Number(id));
+ const openedMessageCursor=Number(c?.last_message_id||0);
+ readCursorByCustomer.set(Number(id),openedMessageCursor);
  if(c){c.unread=0;c.manual_unread=false;}
  // Move the blue selection to the row that was actually clicked and remove its
  // red unread counter immediately, without waiting for message history/network.
@@ -995,7 +1003,8 @@ async function openCustomer(id){
  }
  // Persist the read cursor immediately. Once saved, refresh the server-backed
  // inbox so the red count stays cleared after the next poll or page refresh.
- const markReadImmediately=api('/customers/'+id+'/read',{method:'POST'}).then(()=>{
+ const markReadImmediately=api('/customers/'+id+'/read',{method:'POST'}).then(result=>{
+  readCursorByCustomer.set(Number(id),Number(result?.last_read_message_id||openedMessageCursor));
   if(loadId===activeMessageLoad&&Number(activeCustomer)===Number(id)){
    if(c){c.unread=0;c.manual_unread=false;}
    renderInbox().catch(e=>console.warn('Inbox read-state refresh failed:',e.message));
@@ -1564,21 +1573,20 @@ async function syncTelegramAccount(id,button){
  finally{if(button){button.disabled=false;button.textContent=oldText||'Sync all chats'}}
 }
 function customerAssignAccountOptions(customerId){
- const userId=$('assign-'+customerId)?.value||'';
  const customer=(window.xwalletAdminCustomerRows||[]).find(c=>Number(c.id)===Number(customerId));
- const options=(window.xwalletTelegramAccounts||[]).filter(a=>!a.deleted&&String(a.assigned_user_id||'')===String(userId));
+ const options=(window.xwalletTelegramAccounts||[]).filter(a=>!a.deleted&&Number(a.id)===Number(customer?.account_id));
  const select=$('assign-account-'+customerId);
  if(!select)return;
- select.innerHTML='<option value="">Select employee-bound Telegram account</option>'+options.map(a=>`<option value="${a.id}">${esc(a.label)} · Account #${a.id}</option>`).join('');
+ select.innerHTML='<option value="">Select customer Telegram account</option>'+options.map(a=>`<option value="${a.id}">${esc(a.label)} · Account #${a.id}</option>`).join('');
  if(options.length===1)select.value=String(options[0].id);
 }
 function customerAssignEmployeeChanged(customerId){customerAssignAccountOptions(customerId)}
 function bulkAssignEmployeeChanged(){
- const userId=$('bulk-employee')?.value||'';
  const select=$('bulk-employee-account');if(!select)return;
  const current=select.value;
- const options=(window.xwalletTelegramAccounts||[]).filter(a=>!a.deleted&&String(a.assigned_user_id||'')===String(userId));
- select.innerHTML='<option value="">Select employee-bound Telegram account</option>'+options.map(a=>`<option value="${a.id}">${esc(a.label)} · Account #${a.id}</option>`).join('');
+ const customerAccountId=Number($('customer-account-filter')?.value||0);
+ const options=(window.xwalletTelegramAccounts||[]).filter(a=>!a.deleted&&(!customerAccountId||Number(a.id)===customerAccountId));
+ select.innerHTML='<option value="">Select Telegram account for these customers</option>'+options.map(a=>`<option value="${a.id}">${esc(a.label)} · Account #${a.id}</option>`).join('');
  if(current&&options.some(a=>String(a.id)===current))select.value=current;
  else if(options.length===1)select.value=String(options[0].id);
 }
@@ -1591,14 +1599,14 @@ async function loadAdminCustomers(){
  try{
   const data=await api('/admin/customers?account_id='+encodeURIComponent(account));
   const employeeChoices=hasPermission('customers.assign')?(await api('/admin/users')).filter(u=>u.active && ['employee','chatting','finding','online_service'].includes(u.role)):[];
-  $('bulk-employee').innerHTML='<option value="">Select employee for bulk assignment</option>'+employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('');$('bulk-employee').onchange=bulkAssignEmployeeChanged;if(!$('bulk-employee-account'))$('bulk-employee').insertAdjacentHTML('afterend','<select id="bulk-employee-account" aria-label="Employee bound Telegram account"><option value="">Select employee-bound Telegram account</option></select>');bulkAssignEmployeeChanged();const batch=$('bulk-employee')?.closest('.batch-toolbar');if(batch)batch.classList.toggle('permission-hidden',!hasPermission('customers.assign'));const syncSelected=$('customer-account-filter')?.parentElement?.querySelector('button');if(syncSelected)syncSelected.classList.toggle('permission-hidden',!hasPermission('telegram.sync'));
+  $('bulk-employee').innerHTML='<option value="">Select employee for bulk assignment</option>'+employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('');$('bulk-employee').onchange=bulkAssignEmployeeChanged;if(!$('bulk-employee-account'))$('bulk-employee').insertAdjacentHTML('afterend','<select id="bulk-employee-account" aria-label="Employee bound Telegram account"><option value="">Select customer Telegram account</option></select>');bulkAssignEmployeeChanged();const batch=$('bulk-employee')?.closest('.batch-toolbar');if(batch)batch.classList.toggle('permission-hidden',!hasPermission('customers.assign'));const syncSelected=$('customer-account-filter')?.parentElement?.querySelector('button');if(syncSelected)syncSelected.classList.toggle('permission-hidden',!hasPermission('telegram.sync'));
   window.xwalletAdminCustomerRows=data;
   $('customers').innerHTML=data.map(c=>{
    const displayName=c.is_saved_messages?'Saved Messages':(c.name||(c.alias && !/^Customer-\d+/i.test(c.alias) && c.alias!=='@'+(c.telegram_username||'')?c.alias:'Telegram User'));
    const username=c.telegram_username?'@'+c.telegram_username:'';
    const assigned=(c.assigned_to||[]).map(a=>`${esc(a.username)} (User ID ${a.user_id})`).join(', ')||'Unassigned';
    const dialogBadge=c.is_saved_messages?' · Admin private':(c.is_archived?' · Archived':'');
-   const assignmentControls=c.is_saved_messages?'<div class="muted">Saved Messages is shown only to the employee assigned to this Telegram account.</div>':(hasPermission('customers.assign')?`<div class="assign-actions"><select id="assign-${c.id}" onchange="customerAssignEmployeeChanged(${c.id})"><option value="">Select employee account</option>${employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('')}</select><select id="assign-account-${c.id}"><option value="">Select employee-bound Telegram account</option></select><button onclick="assignCustomer(${c.id})">Assign</button><button class="danger" onclick="revokeCustomer(${c.id})">Unassign</button></div>`:'');
+   const assignmentControls=c.is_saved_messages?'<div class="muted">Saved Messages is shown only to the employee assigned to this Telegram account.</div>':(hasPermission('customers.assign')?`<div class="assign-actions"><select id="assign-${c.id}" onchange="customerAssignEmployeeChanged(${c.id})"><option value="">Select employee account</option>${employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('')}</select><select id="assign-account-${c.id}"><option value="">Select customer Telegram account</option></select><button onclick="assignCustomer(${c.id})">Assign</button><button class="danger" onclick="revokeCustomer(${c.id})">Unassign</button></div>`:'');
    return `<div class="item admin-customer-row" data-customer-search="${esc([displayName,c.alias,c.telegram_username?'@'+c.telegram_username:'',c.phone].filter(Boolean).join(' ').toLowerCase())}"><div class="customer-row">${c.is_saved_messages?'':'<input class="customer-select customer-check" type="checkbox" value="'+c.id+'" onchange="updateSelectedCount()" aria-label="Select customer">'}<img id="customer-avatar-${c.id}" class="customer-avatar" alt="Telegram avatar" src="/static/logos/telegram.svg" style="cursor:zoom-in" onerror="this.onerror=null;this.src='/static/logos/telegram.svg'" onclick="openCustomerAvatar(event,${c.id})"><div><b>${esc(displayName)}</b> ${username?`· ${esc(username)}`:''}<span class="muted">${dialogBadge}</span><div class="muted">Phone: ${esc(c.phone||'--')} · Account #${c.account_id}</div><div class="muted">Assigned to: <b>${assigned}</b></div></div></div>${assignmentControls}</div>`;
   }).join('')||'<p class="muted">此 Telegram 账号目前没有客户。</p>';
   const selectAll=$('select-all-customers');if(selectAll)selectAll.checked=false;updateSelectedCount();
@@ -1638,9 +1646,9 @@ async function showLoginLink(username,role='chatting'){const path=(role==='admin
 function selectedCustomerIds(){return Array.from(document.querySelectorAll('.customer-check:checked')).map(el=>Number(el.value)).filter(Number.isFinite)}
 function updateSelectedCount(){const n=selectedCustomerIds().length;const count=$('selected-customer-count');if(count)count.textContent=n+' selected';const all=Array.from(document.querySelectorAll('.customer-check'));if($('select-all-customers'))$('select-all-customers').checked=all.length>0&&n===all.length;}
 function toggleAllCustomers(checked){document.querySelectorAll('.customer-check').forEach(el=>el.checked=checked);updateSelectedCount()}
-async function bulkAssignCustomers(){const ids=selectedCustomerIds(),userId=Number($('bulk-employee').value),boundAccountId=Number($('bulk-employee-account')?.value||0);if(!ids.length)return showModal('Select customers','Select at least one customer from the current Telegram account.',true);if(!userId)return showModal('Select an employee','Choose the employee who should receive the selected customers.',true);if(!boundAccountId||boundAccountId!==Number($('customer-account-filter').value))return showModal('Select employee account','Choose the Telegram account already bound to this employee and matching the selected customer account.',true);try{const result=await api('/admin/assign/bulk',{method:'POST',body:JSON.stringify({customer_ids:ids,user_id:userId,account_id:Number($('customer-account-filter').value)})});await loadAdminCustomers();showModal('Bulk assignment completed',`${result.count} customer(s) assigned. Existing chat history is preserved.`)}catch(e){showModal('Bulk assignment failed',e.message,true)}}
+async function bulkAssignCustomers(){const ids=selectedCustomerIds(),userId=Number($('bulk-employee').value),boundAccountId=Number($('bulk-employee-account')?.value||0);if(!ids.length)return showModal('Select customers','Select at least one customer from the current Telegram account.',true);if(!userId)return showModal('Select an employee','Choose the employee who should receive the selected customers.',true);if(!boundAccountId||boundAccountId!==Number($('customer-account-filter').value))return showModal('Select employee account','Choose the Telegram account containing the selected customers. Any eligible employee can receive them.',true);try{const result=await api('/admin/assign/bulk',{method:'POST',body:JSON.stringify({customer_ids:ids,user_id:userId,account_id:Number($('customer-account-filter').value)})});await loadAdminCustomers();showModal('Bulk assignment completed',`${result.count} customer(s) assigned. Existing chat history is preserved.`)}catch(e){showModal('Bulk assignment failed',e.message,true)}}
 async function bulkUnassignCustomers(){const ids=selectedCustomerIds();if(!ids.length)return showModal('Select customers','Select at least one customer from the current Telegram account.',true);showModal('Confirm bulk unassignment',`Remove employee assignments from ${ids.length} selected customer(s)? Chat history will be preserved.`,false);$('modal-confirm').onclick=async()=>{try{for(const id of ids)await api('/admin/revoke/'+id,{method:'POST'});await loadAdminCustomers();showModal('Bulk unassignment completed',`${ids.length} customer(s) are now unassigned. Chat history is preserved.`)}catch(e){showModal('Bulk unassignment failed',e.message,true)}}}
-async function assignCustomer(id){const selected=$('assign-'+id).value,accountId=Number($('assign-account-'+id)?.value||0),customer=(window.xwalletAdminCustomerRows||[]).find(c=>Number(c.id)===Number(id));if(!selected)return showModal('Select an employee','Choose a Chatting or Finding employee before assigning this customer.',true);if(!accountId||accountId!==Number(customer?.account_id))return showModal('Select employee account','Choose the Telegram account already bound to this employee and matching this customer.',true);try{const result=await api('/admin/assign',{method:'POST',body:JSON.stringify({customer_id:id,user_id:Number(selected)})});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('Customer assigned',`Customer #${id} is now assigned to ${result.username} (User ID ${result.public_user_id||result.user_id}). The employee can refresh the Chat Workspace to see the customer.`)}catch(e){showModal('Assignment failed',e.message,true)}}
+async function assignCustomer(id){const selected=$('assign-'+id).value,accountId=Number($('assign-account-'+id)?.value||0),customer=(window.xwalletAdminCustomerRows||[]).find(c=>Number(c.id)===Number(id));if(!selected)return showModal('Select an employee','Choose a Chatting or Finding employee before assigning this customer.',true);if(!accountId||accountId!==Number(customer?.account_id))return showModal('Select employee account','Choose the Telegram account that owns this customer. Any eligible employee can receive the assignment.',true);try{const result=await api('/admin/assign',{method:'POST',body:JSON.stringify({customer_id:id,user_id:Number(selected)})});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('Customer assigned',`Customer #${id} is now assigned to ${result.username} (User ID ${result.public_user_id||result.user_id}). The employee can refresh the Chat Workspace to see the customer.`)}catch(e){showModal('Assignment failed',e.message,true)}}
 async function revokeCustomer(id){try{await api('/admin/revoke/'+id,{method:'POST'});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('Assignment removed','The customer is no longer assigned. Chat history has been preserved.')}catch(e){showModal('Operation failed',e.message,true)}}
 async function beginTelegram(){
  const phone=$('phone').value.trim();
