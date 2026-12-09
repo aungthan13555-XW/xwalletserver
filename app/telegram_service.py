@@ -503,44 +503,62 @@ async def finish_login(code_hash: str, code: str = '', password: str | None = No
 
 
 async def _process_incoming_message(account_id: int, event):
+    """Persist both customer messages and messages sent from the linked Telegram app.
+
+    Telegram's NewMessage event also fires for messages sent outside this CRM.
+    Those outgoing events must be stored in the same messages table so employee
+    workbenches see the linked account's complete conversation in real time.
+    """
     try:
-        # Outgoing messages sent by this CRM are persisted by their API routes.
-        if event.out:
-            return
-        sender = await event.get_sender()
-        if getattr(sender, 'bot', False):
-            return
+        is_outgoing = bool(getattr(event, 'out', False))
+        # CRM-originated sends are written by their API route. A short delay lets
+        # that route commit first, preventing the event handler from racing it.
+        if is_outgoing:
+            await asyncio.sleep(0.35)
+            peer_entity = await event.get_chat()
+            sender = peer_entity
+        else:
+            sender = await event.get_sender()
+            if getattr(sender, 'bot', False):
+                return
 
         peer_id = str(event.chat_id)
+        if not peer_id or peer_id == 'None':
+            return
         name = ' '.join(filter(None, [getattr(sender, 'first_name', ''), getattr(sender, 'last_name', '')])).strip()
         username = getattr(sender, 'username', '') or ''
         phone = getattr(sender, 'phone', '') or ''
         mid = str(event.id)
+        sender_label = 'Agent' if is_outgoing else 'Customer'
 
-        # First perform only the customer lookup/upsert. Close the DB session
-        # before any Telegram media/avatar download (network I/O can take a while).
+        # Resolve/create the dialog row first. Existing Saved Messages metadata is
+        # deliberately preserved; outgoing direct-chat events use the dialog peer.
         with SessionLocal() as db:
             customer = db.query(Customer).filter_by(account_id=account_id, telegram_peer_id=peer_id).first()
             if not customer:
+                alias = customer_label(sender)
+                if is_outgoing and not alias:
+                    alias = 'Telegram User'
                 customer = Customer(
                     account_id=account_id, telegram_peer_id=peer_id,
                     telegram_access_hash=str(getattr(sender, 'access_hash', '') or ''),
                     real_username=username, real_name=name, phone=phone,
-                    alias=customer_label(sender)
+                    alias=alias
                 )
                 db.add(customer)
                 db.commit()
                 db.refresh(customer)
                 customer_id = customer.id
-                avatar_missing = True
             else:
-                customer.real_username = username
-                customer.real_name = name
-                customer.phone = phone
-                customer.telegram_access_hash = str(getattr(sender, 'access_hash', '') or customer.telegram_access_hash)
-                customer.alias = customer_label(sender)
+                # For outgoing messages, event.get_chat() is the recipient/dialog,
+                # not the authenticated account. For incoming, sender is customer.
+                if not customer.is_saved_messages:
+                    customer.real_username = username or customer.real_username
+                    customer.real_name = name or customer.real_name
+                    customer.phone = phone or customer.phone
+                    customer.telegram_access_hash = str(getattr(sender, 'access_hash', '') or customer.telegram_access_hash)
+                    customer.alias = customer_label(sender) or customer.alias
                 customer_id = customer.id
-                avatar_missing = not bool(customer.avatar_path and os.path.isfile(os.path.join(upload_root(), customer.avatar_path)))
                 db.commit()
 
             existing = db.query(Message).filter_by(customer_id=customer_id, telegram_message_id=mid).first()
@@ -549,37 +567,40 @@ async def _process_incoming_message(account_id: int, event):
             ))
             message_exists = existing is not None
 
-        # All Telegram network operations happen with no SQL connection checked out.
         media_path = ''
         if getattr(event.message, 'media', None) and (not message_exists or existing_missing_media):
             media_path = await save_message_media(account_id, event.message, customer_id)
 
-        # Persist the message first. Profile-photo downloads are deliberately
-        # excluded from the inbound-message critical path.
         with SessionLocal() as db:
-            customer = db.get(Customer, customer_id)
             existing = db.query(Message).filter_by(customer_id=customer_id, telegram_message_id=mid).first()
             if existing:
+                # A CRM send may already have inserted this Telegram message ID.
+                # Only repair missing media; do not create a duplicate row.
                 if existing_missing_media:
                     existing.media_type = message_media_kind(event.message)
                     existing.media_pending = not bool(media_path)
                     if media_path:
                         existing.media_path = os.path.relpath(media_path, upload_root())
+                if is_outgoing and existing.direction != 'out':
+                    existing.direction = 'out'
+                    existing.sender_label = 'Agent'
             else:
                 db.add(Message(
-                    customer_id=customer_id, telegram_message_id=mid, direction='in',
+                    customer_id=customer_id, telegram_message_id=mid,
+                    direction='out' if is_outgoing else 'in',
                     body=event.raw_text or '',
                     media_path=os.path.relpath(media_path, upload_root()) if media_path else '',
                     media_type=message_media_kind(event.message),
                     media_pending=bool(getattr(event.message, 'media', None) and not media_path),
-                    sent_at=event.date or datetime.now(timezone.utc), sender_label='Customer'
+                    sent_at=event.date or datetime.now(timezone.utc),
+                    sender_label=sender_label
                 ))
             try:
                 db.commit()
             except IntegrityError:
-                db.rollback()  # Another sync/handler may have inserted the same Telegram message.
+                db.rollback()  # History sync/API send may have inserted the same message concurrently.
     except Exception as e:
-        print('telegram incoming handler:', repr(e))
+        print('telegram message handler:', account_id, 'outgoing=' + str(bool(getattr(event, 'out', False))), repr(e))
 
 def attach_handlers(account_id: int, client: TelegramClient):
     @client.on(events.NewMessage)

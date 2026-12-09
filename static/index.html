@@ -322,7 +322,9 @@ let tokenRefreshAt=Date.now(), tokenRefreshInFlight=null;
 let savedMessagesGroupMode=false, savedMessagesGroupIds=[], savedMessagesGroupLoadPromise=null, savedMessagesGroupCache=null, savedMessagesGroupCacheKey='';localStorage.setItem(sessionKey+':presence',presenceKey);
 let seenCustomerIds=new Set(), inboxInitialized=false, notifications=[], soundEnabled=localStorage.getItem('xwallet_sound')!=='off', uiLanguage=localStorage.getItem('xwallet_language')||'zh', heartbeatTimer=null, staffCache=[];
 const $=id=>document.getElementById(id);
-if(expectedUsername){const routeBrand=expectedRole==='admin'?'X-WALLET ADMIN':(expectedRole==='finding'?'X-WALLET FINDING':(expectedRole==='online_service'?'X-WALLET ONLINE SERVICE':'X-WALLET CHATTING'));$('username').value=expectedUsername;$('username').readOnly=true;$('loginbrand').textContent=routeBrand;document.title=routeBrand;}
+if(expectedUsername){const routeBrand=expectedRole==='admin'?'X-WALLET ADMIN':(expectedRole==='finding'?'X-WALLET FINDING':(expectedRole==='online_service'?'X-WALLET ONLINE SERVICE':'X-WALLET CHATTING'));$('username').value=expectedUsername;$('username').readOnly=true;$('loginbrand').textContent=routeBrand;document.title=routeBrand;
+ fetch('/api/login-brand/'+encodeURIComponent(expectedUsername)).then(r=>r.ok?r.json():null).then(info=>{if(info?.team_name&&['legacy','finding','online_service'].includes(expectedRole)){const brand='X-WALLET G '+String(info.team_name).trim().toUpperCase();$('loginbrand').textContent=brand;document.title=brand;}}).catch(()=>{});
+}
 else{$('loginbrand').textContent='X-WALLET CHAT SERVER';document.title='X-WALLET CHAT SERVER';}
 if(superadminRoute){
  $('loginbrand').textContent='X-WALLET CHAT SERVER';
@@ -433,7 +435,8 @@ async function init(){try{
  $('channelsnav').classList.toggle('hidden',!isAdmin);
  $('who').classList.toggle('hidden',!isAdmin);
  $('securitybtn').classList.toggle('hidden',!isAdmin); if(isAdmin){const teamCard=$('teamname')?.closest('.card');if(teamCard&&!hasPermission('teams.manage'))teamCard.classList.add('permission-hidden');const teamSelect=$('newteam');if(teamSelect){teamSelect.classList.remove('permission-hidden');teamSelect.disabled=!['teams.manage','users.manage_team'].some(hasPermission);}const tgCard=$('phone')?.closest('.card');if(tgCard&&!hasPermission('telegram.connect'))tgCard.classList.add('permission-hidden');const staffCard=$('staff-monitor-rows')?.closest('.card');if(staffCard&&!hasPermission('stats.view'))staffCard.classList.add('permission-hidden');const userCard=$('users')?.closest('.card');if(userCard&&!['users.create_employee','users.create_admin','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa'].some(hasPermission))userCard.classList.add('permission-hidden');const accountCard=$('accounts')?.closest('.card');if(accountCard&&!['telegram.connect','telegram.sync','customers.assign'].some(hasPermission))accountCard.classList.add('permission-hidden');const customerCard=$('customers')?.closest('.card');if(customerCard&&!['customers.assign','telegram.sync'].some(hasPermission))customerCard.classList.add('permission-hidden');const createCard=$('newuser')?.closest('.card');if(createCard&&!['users.create_employee','users.create_admin'].some(hasPermission))createCard.classList.add('permission-hidden');}$('notify-toggle').classList.toggle('hidden',isAdmin);$('sound-toggle').classList.toggle('hidden',isAdmin);$('sound-toggle').title=soundEnabled?'Sound on':'Sound off';$('sound-toggle').setAttribute('aria-label',$('sound-toggle').title);$('sound-toggle').style.opacity=soundEnabled?'1':'.5';
- const appBrand=me.role==='superadmin'?'X-WALLET CHAT SERVER':(me.role==='admin'?'X-WALLET ADMIN':(me.role==='finding'?'X-WALLET FINDING':(me.role==='online_service'?'X-WALLET ONLINE SERVICE':'X-WALLET CHATTING')));
+ const teamBrand=me.team_name?'X-WALLET G '+String(me.team_name).trim().toUpperCase():'';
+ const appBrand=me.role==='superadmin'?'X-WALLET CHAT SERVER':(me.role==='admin'?'X-WALLET ADMIN':(teamBrand|| (me.role==='finding'?'X-WALLET FINDING':(me.role==='online_service'?'X-WALLET ONLINE SERVICE':'X-WALLET CHATTING'))));
  $('brandname').textContent=appBrand;
  $('loginbrand').textContent=appBrand;
  document.title=appBrand;
@@ -974,6 +977,13 @@ async function openCustomer(id){
  savedMessagesGroupMode=false;
  const loadId=++activeMessageLoad;activeCustomer=id;activeLastMessageId=0;
  const c=customers.find(x=>Number(x.id)===Number(id));
+ if(c){c.unread=0;c.manual_unread=false;}
+ // Mark read as soon as the employee opens the conversation, not after the
+ // message-history network request finishes. The server response then refreshes
+ // the authoritative inbox counts.
+ const markReadImmediately=api('/customers/'+id+'/read',{method:'POST'}).then(()=>{
+  if(loadId===activeMessageLoad&&Number(activeCustomer)===Number(id))renderInbox().catch(e=>console.warn('Inbox read-state refresh failed:',e.message));
+ }).catch(e=>console.warn('Could not mark opened customer as read:',e.message));
  $('chathead').innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div style="display:flex;align-items:center;gap:10px;min-width:0"><img id="chat-header-avatar-${id}" class="customer-avatar" src="/static/logos/telegram.svg" alt="Customer avatar" style="width:36px;height:36px;min-width:36px;border-radius:50%;object-fit:cover;cursor:zoom-in" onclick="openCustomerAvatar(event,${id})"><b>${esc(c?.alias||('Customer '+id))}${c?.profile_marked?' ✓':''}</b></div>${c?.business_label?`<span class="business-label-badge">${esc(c.business_label)}</span>`:''}<button type="button" class="secondary" style="flex:0 0 auto;padding:7px 10px" onclick="openCustomerMediaGallery(${id})">▦ Photos & Videos</button></div>`;
  (async()=>{try{let url=inboxAvatarUrls.get(String(id));if(!url){const r=await fetch('/api/customers/'+id+'/avatar',{headers:{Authorization:'Bearer '+token},cache:'no-store'});if(!r.ok)return;url=URL.createObjectURL(await r.blob());inboxAvatarUrls.set(String(id),url);}const img=$('chat-header-avatar-'+id);if(img)img.src=url;}catch(e){}})();
  $('messages').innerHTML='';
@@ -1015,7 +1025,6 @@ async function openCustomer(id){
     activeLastMessageId=ms.reduce((max,item)=>Math.max(max,Number(item.id)||0),0);
     writeCustomerMessageCache(id,ms).catch(()=>{});
    }
-   api('/customers/'+id+'/read',{method:'POST'}).then(()=>{if(loadId===activeMessageLoad&&Number(activeCustomer)===Number(id))renderInbox().catch(()=>{});}).catch(()=>{});
    loadTags().catch(e=>console.warn('Customer tags load failed:',e.message));
    const status=await api('/customers/'+id+'/messages/sync-status');
    if(['pending','queued','running'].includes(status.status))startCustomerHistoryMonitor(id,loadId,activeLastMessageId);

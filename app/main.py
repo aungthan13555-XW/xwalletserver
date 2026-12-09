@@ -288,6 +288,28 @@ if _configured_origins:
 
 @app.middleware('http')
 async def add_security_headers(request: Request, call_next):
+    # A blocked IP is denied at the site edge, not merely at the employee
+    # password endpoint. This covers the login page, static assets and APIs.
+    # Super Admin and other accounts are also unreachable from a blocked IP,
+    # matching the administrator's site-wide blacklist requirement.
+    if request.url.path not in ('/api/health', '/api/health/ready'):
+        client_ip = request_client_ip(request)
+        if client_ip:
+            try:
+                with SessionLocal() as ip_db:
+                    blocked_ips = {
+                        row[0] for row in ip_db.query(EmployeeIPRule.ip_address)
+                        .filter(EmployeeIPRule.rule_type == 'block').distinct().all()
+                    }
+                if client_ip in blocked_ips:
+                    from fastapi.responses import PlainTextResponse
+                    return PlainTextResponse('Access denied.', status_code=403)
+            except Exception as exc:
+                # Fail closed: do not silently bypass the blacklist if its
+                # backing database cannot be checked.
+                print('global IP blacklist check failed:', type(exc).__name__)
+                from fastapi.responses import PlainTextResponse
+                return PlainTextResponse('Access temporarily unavailable.', status_code=503)
     response = await call_next(request)
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('X-Frame-Options', 'DENY')
@@ -341,7 +363,8 @@ def _clear_auth_failures(key: str):
         _AUTH_FAILURES.pop(key, None)
 
 def request_client_ip(request: Request) -> str:
-    # Uvicorn/Railway proxy handling supplies the peer address in client.host.
+    # Docker starts Uvicorn with proxy-header support. Railway's ingress supplies
+    # the original client address; request.client.host is the normalized peer IP.
     raw = request.client.host if request.client else ''
     try:
         return str(ipaddress.ip_address(raw))
@@ -683,8 +706,19 @@ def redact(text: str, *, hide_telegram_usernames: bool = True):
     return text
 
 @app.get('/api/me')
-def me(user: User = Depends(current_user)):
-    return {'id':user.id,'public_id':user.public_id,'username':user.username,'role':user.role,'team_id':user.team_id,'totp_enabled':user.totp_enabled,'permissions':user_permissions(user)}
+def me(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    team = db.get(Team, user.team_id) if user.team_id else None
+    return {'id':user.id,'public_id':user.public_id,'username':user.username,'role':user.role,'team_id':user.team_id,'team_name':team.name if team else '', 'totp_enabled':user.totp_enabled,'permissions':user_permissions(user)}
+
+@app.get('/api/login-brand/{username}')
+def login_brand(username: str, db: Session = Depends(get_db)):
+    # The login link already contains the employee username. Only return the
+    # public team label needed to brand that employee's login screen.
+    user = db.query(User).filter(func.lower(User.username) == username.strip().lower()).first()
+    if not user or not user.active:
+        raise HTTPException(404, 'Employee not found')
+    team = db.get(Team, user.team_id) if user.team_id else None
+    return {'team_name': team.name if team else '', 'role': user.role}
 
 @app.post('/api/auth/refresh')
 def refresh_auth_token(request: Request, user: User = Depends(current_user)):
