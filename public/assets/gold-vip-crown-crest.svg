@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 300" role="img" aria-label="Gold VIP royal crown and winged shield emblem">
+ <defs>
+  <linearGradient id="gold" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#fffbe0"/><stop offset=".18" stop-color="#f9df83"/><stop offset=".42" stop-color="#c58a27"/><stop offset=".62" stop-color="#fff0a8"/><stop offset=".82" stop-color="#a96c16"/><stop offset="1" stop-color="#fff0a8"/></linearGradient>
+  <linearGradient id="goldDark" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffeaa0"/><stop offset=".45" stop-color="#b77b20"/><stop offset="1" stop-color="#6e4510"/></linearGradient>
+  <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#59401a"/><stop offset=".48" stop-color="#1d160d"/><stop offset="1" stop-color="#49300d"/></linearGradient>
+  <filter id="shadow" x="-35%" y="-35%" width="170%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/><feOffset dy="3" result="o"/><feComponentTransfer><feFuncA type="linear" slope=".65"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ </defs>
+ <!-- symmetrical feathered wings -->
+ <g fill="url(#gold)" stroke="#fff0b5" stroke-width="1.7" filter="url(#shadow)">
+  <path d="M112 151C73 135 38 99 25 47c34 20 57 44 75 74-28-39-55-58-82-67 8 44 32 84 76 111-34-18-57-26-82-28 17 35 46 58 91 70-27-4-47-2-68 6 26 24 54 33 87 32Z"/>
+  <path d="M208 151c39-16 74-52 87-104-34 20-57 44-75 74 28-39 55-58 82-67-8 44-32 84-76 111 34-18 57-26 82-28-17 35-46 58-91 70 27-4 47-2 68 6-26 24-54 33-87 32Z"/>
+  <path d="M101 123C74 95 56 72 48 40c24 19 42 42 55 70Z"/><path d="M219 123c27-28 45-51 53-83-24 19-42 42-55 70Z"/>
+ </g>
+ <!-- crown -->
+ <g filter="url(#shadow)" stroke="#fff4bf" stroke-width="3" stroke-linejoin="round">
+  <path d="M91 79 65 31l47 28 48-46 48 46 47-28-26 48Z" fill="url(#gold)"/>
+  <path d="M91 79h138l-8 23H99Z" fill="url(#goldDark)"/>
+  <path d="M104 102h112l-8 13H112Z" fill="url(#gold)" stroke-width="2"/>
+  <circle cx="65" cy="31" r="8" fill="#fff4c4"/><circle cx="112" cy="59" r="7" fill="#fff4c4"/><circle cx="160" cy="13" r="9" fill="#fff4c4"/><circle cx="208" cy="59" r="7" fill="#fff4c4"/><circle cx="255" cy="31" r="8" fill="#fff4c4"/>
+ </g>
+ <!-- royal shield -->
+ <g filter="url(#shadow)">
+  <path d="M160 103 239 131v55c0 49-32 79-79 104-47-25-79-55-79-104v-55Z" fill="url(#gold)" stroke="#fff0ad" stroke-width="5"/>
+  <path d="M160 114 228 138v48c0 41-27 67-68 90-41-23-68-49-68-90v-48Z" fill="url(#shield)" stroke="#dcae4c" stroke-width="3"/>
+  <path d="M126 214h68M136 228h48" stroke="#f5d47a" stroke-width="3.5" stroke-linecap="round"/>
+  <text x="160" y="193" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="900" letter-spacing="2" fill="url(#gold)" stroke="#8c5b15" stroke-width=".8" paint-order="stroke">GOLD</text>
+ </g>
+ <g fill="#fff0ad"><path d="m35 17 4 9 10 1-8 6 2 10-8-5-8 5 2-10-8-6 10-1Z"/><path d="m285 17 4 9 10 1-8 6 2 10-8-5-8 5 2-10-8-6 10-1Z"/><path d="m160 0 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z"/></g>
+</svg>

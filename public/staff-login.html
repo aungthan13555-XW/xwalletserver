@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#170f19">
+<title>SEX-CHAT Staff Login</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,Arial,sans-serif;background:#09080b;color:#fff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px;background:linear-gradient(135deg,#29113d 0%,#51204f 48%,#713b24 100%)}
+.login-card{width:min(460px,100%);padding:30px;border:1px solid #80506b;border-radius:18px;background:linear-gradient(135deg,rgba(77,30,91,.97),rgba(105,38,76,.97) 55%,rgba(111,61,39,.97));box-shadow:0 24px 80px #0009}
+.brand{font-weight:900;font-size:25px;letter-spacing:.3px;margin-bottom:8px}.brand span{color:#ff82aa}
+.subtitle{color:#f1dce9;font-size:14px;line-height:1.6;margin:0 0 24px}
+label{display:block;font-size:13px;font-weight:700;margin:16px 0 8px}
+input{display:block;width:100%;height:46px;margin:0 0 10px;border-radius:9px;border:1px solid #8c6b82;background:#120f17;color:#fff;padding:0 13px;font-size:15px;outline:none}
+input:focus{border-color:#f08bb3;box-shadow:0 0 0 3px #f08bb322}
+button{width:100%;height:46px;margin-top:12px;border:0;border-radius:9px;background:linear-gradient(90deg,#df3157,#b52c72);color:#fff;font-weight:800;font-size:15px;cursor:pointer}
+button:disabled{opacity:.65;cursor:wait}
+.error{min-height:22px;color:#ffe0a8;font-size:13px;margin-top:14px;line-height:1.5}
+.footer{margin-top:20px;padding-top:16px;border-top:1px solid #ffffff2b;color:#e4cbd9;font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<main class="login-card">
+ <div class="brand"><span>SEX-</span>CHAT <small style="font-size:12px;letter-spacing:1px">STAFF</small></div>
+ <p class="subtitle">Staff workspace sign in. Use the employee username and password provided by your administrator. Enter a 2FA code when enabled.</p>
+ <form id="staffLoginForm" autocomplete="off">
+  <label for="username">Employee username</label>
+  <input id="username" name="employee_login_id" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" required maxlength="64" placeholder="Enter your username">
+  <label for="password">Password</label>
+  <input id="password" name="employee_login_secret" type="password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" required placeholder="Enter your password">
+  <label for="code">Two-factor authentication code</label>
+  <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit code (if enabled)">
+  <button id="submit" type="submit">Staff Login</button>
+  <div class="error" id="error" role="alert" aria-live="polite"></div>
+ </form>
+ <div class="footer">Secure employee access · SEX-CHAT</div>
+</main>
+<script>
+document.getElementById('staffLoginForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=document.getElementById('submit'),error=document.getElementById('error');
+ button.disabled=true;button.textContent='Signing in…';error.textContent='';
+ try{
+  const response=await fetch('/api/admin/staff/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:Number(new URLSearchParams(location.search).get('account'))||0,username:document.getElementById('username').value.trim(),password:document.getElementById('password').value,code:document.getElementById('code').value.trim()})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Staff login failed.');
+  const account=Number(data.staffId)||Number(new URLSearchParams(location.search).get('account'))||0;const name=data.staffNameSlug||new URLSearchParams(location.search).get('name')||('staff-'+account);const returnQuery='?account='+encodeURIComponent(account)+'&name='+encodeURIComponent(name);window.location.replace(data.role==='deposit_staff'?('/staff.html'+returnQuery):('/admin.html?staff=1&account='+encodeURIComponent(account)+'&name='+encodeURIComponent(name)));
+ }catch(e){error.textContent=e.message;button.disabled=false;button.textContent='Staff Login'}
+});
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'){event.preventDefault();document.activeElement?.blur();document.getElementById('error').textContent='';}
+});
+document.getElementById('username').setAttribute('autocomplete','off');
+document.getElementById('password').setAttribute('autocomplete','new-password');
+</script>
+</body>
+</html>
