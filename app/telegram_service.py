@@ -18,8 +18,8 @@ _pending: dict[str, dict] = {}
 
 # Telegram work is isolated from HTTP request lifetimes. Each account is synced
 # at most once at a time, with a small global concurrency cap for Hobby resources.
-_ACCOUNT_RESTORE_SEMAPHORE = asyncio.Semaphore(3)
-_ACCOUNT_SYNC_SEMAPHORE = asyncio.Semaphore(2)
+_ACCOUNT_RESTORE_SEMAPHORE = asyncio.Semaphore(2)
+_ACCOUNT_SYNC_SEMAPHORE = asyncio.Semaphore(1)
 _ACCOUNT_SYNC_TASKS: dict[int, asyncio.Task] = {}
 _ACCOUNT_SYNC_STATUS: dict[int, dict] = {}
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
@@ -27,10 +27,18 @@ _AVATAR_SYNC_TASKS: dict[int, asyncio.Task] = {}
 _ACCOUNT_SYNC_WANTS_HISTORY: set[int] = set()
 _CUSTOMER_HISTORY_TASKS: dict[int, asyncio.Task] = {}
 _CUSTOMER_HISTORY_STATUS: dict[int, dict] = {}
-_AVATAR_SYNC_SEMAPHORE = asyncio.Semaphore(2)
+_AVATAR_SYNC_SEMAPHORE = asyncio.Semaphore(1)
 _ACCOUNT_SEND_SEMAPHORES: dict[int, asyncio.Semaphore] = {}
 _ACCOUNT_CLIENT_LOCKS: dict[int, asyncio.Lock] = {}
 _ACCOUNT_INCOMING_SEMAPHORES: dict[int, asyncio.Semaphore] = {}
+_LOG_THROTTLE_LAST: dict[str, float] = {}
+
+def _log_throttled(key: str, *parts, interval: float = 60.0):
+    now_mono = time.monotonic()
+    last = _LOG_THROTTLE_LAST.get(key, 0.0)
+    if now_mono - last >= interval:
+        _LOG_THROTTLE_LAST[key] = now_mono
+        print(*parts)
 
 
 def _track_task(task: asyncio.Task):
@@ -77,7 +85,7 @@ def queue_account_sync(account_id: int, *, sync_messages: bool = False) -> dict:
                 raise
             except Exception as exc:
                 _ACCOUNT_SYNC_STATUS[account_id] = {"status": "error", "started_at": _ACCOUNT_SYNC_STATUS[account_id].get("started_at"), "finished_at": datetime.now(timezone.utc).isoformat(), "error": str(exc)[:300]}
-                print("background Telegram account sync failed:", account_id, repr(exc))
+                _log_throttled(f"account-sync-{account_id}", "background Telegram account sync failed:", account_id, type(exc).__name__, str(exc)[:180])
 
     task = _track_task(asyncio.create_task(runner()))
     _ACCOUNT_SYNC_TASKS[account_id] = task
@@ -600,7 +608,7 @@ async def _process_incoming_message(account_id: int, event):
             except IntegrityError:
                 db.rollback()  # History sync/API send may have inserted the same message concurrently.
     except Exception as e:
-        print('telegram message handler:', account_id, 'outgoing=' + str(bool(getattr(event, 'out', False))), repr(e))
+        _log_throttled(f'message-handler-{account_id}', 'telegram message handler failed:', account_id, type(e).__name__, str(e)[:160])
 
 def attach_handlers(account_id: int, client: TelegramClient):
     @client.on(events.NewMessage)
@@ -642,7 +650,7 @@ def attach_handlers(account_id: int, client: TelegramClient):
                 if changed:
                     db.commit()
         except Exception as exc:
-            print('telegram read receipt handler:', account_id, repr(exc))
+            _log_throttled(f'read-receipt-{account_id}', 'telegram read receipt handler failed:', account_id, type(exc).__name__, str(exc)[:160])
 
 
 async def collect_dialogs(client: TelegramClient):
@@ -713,7 +721,7 @@ async def _sync_missing_avatars(account_id: int, avatar_jobs):
                                     db.commit()
                     break
                 except Exception as exc:
-                    print('telegram avatar background sync:', account_id, customer_id, 'attempt', attempt + 1, type(exc).__name__, str(exc)[:180])
+                    _log_throttled(f'avatar-sync-{account_id}', 'telegram avatar background sync:', account_id, 'latest_error=', type(exc).__name__, str(exc)[:140])
                     if attempt == 0:
                         await asyncio.sleep(2)
 

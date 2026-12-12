@@ -262,12 +262,35 @@ with SessionLocal() as _migration_db:
 app = FastAPI(title='X-Wallet Chat Management', version='7.8.7')
 # Telegram profile requests are deliberately throttled. Loading 20+ account
 # profiles at once can saturate Telegram clients and make Railway stop responding.
-_TELEGRAM_PROFILE_SEMAPHORE = asyncio.Semaphore(3)
+_TELEGRAM_PROFILE_SEMAPHORE = asyncio.Semaphore(2)
 _TELEGRAM_PROFILE_LOCKS: dict[int, asyncio.Lock] = {}
 _TELEGRAM_PROFILE_CACHE: dict[int, tuple[float, dict]] = {}
 _TELEGRAM_PROFILE_CACHE_TTL = 300  # seconds
 # Memory fallback is used only when the Railway volume cannot store the photo.
 _TELEGRAM_ACCOUNT_AVATAR_CACHE: dict[int, bytes] = {}
+# Reuse Telegram dialog snapshots when several avatar requests arrive together.
+# This avoids issuing a full get_dialogs RPC for every customer avatar.
+_TELEGRAM_DIALOG_CACHE: dict[int, tuple[float, list]] = {}
+_TELEGRAM_DIALOG_CACHE_LOCKS: dict[int, asyncio.Lock] = {}
+_TELEGRAM_DIALOG_CACHE_SEMAPHORE = asyncio.Semaphore(1)
+_TELEGRAM_DIALOG_CACHE_TTL = 60.0
+
+async def _cached_telegram_dialogs(account_id: int, client):
+    now_ts = time.time()
+    cached = _TELEGRAM_DIALOG_CACHE.get(account_id)
+    if cached and now_ts - cached[0] < _TELEGRAM_DIALOG_CACHE_TTL:
+        return cached[1]
+    lock = _TELEGRAM_DIALOG_CACHE_LOCKS.setdefault(account_id, asyncio.Lock())
+    async with lock:
+        now_ts = time.time()
+        cached = _TELEGRAM_DIALOG_CACHE.get(account_id)
+        if cached and now_ts - cached[0] < _TELEGRAM_DIALOG_CACHE_TTL:
+            return cached[1]
+        async with _TELEGRAM_DIALOG_CACHE_SEMAPHORE:
+            dialogs = await asyncio.wait_for(tg.collect_dialogs(client), timeout=20)
+        _TELEGRAM_DIALOG_CACHE[account_id] = (time.time(), dialogs)
+        return dialogs
+
 # Restrict cross-origin browser access. Same-origin requests need no CORS entry.
 _configured_origins = [item.strip().rstrip('/') for item in settings.cors_origins.split(',') if item.strip()]
 if '*' in _configured_origins:
@@ -288,11 +311,21 @@ if _configured_origins:
 
 _GLOBAL_IP_BLOCK_CACHE: dict[str, tuple[float, bool]] = {}
 _GLOBAL_IP_BLOCK_CACHE_LOCK = threading.Lock()
-_GLOBAL_IP_BLOCK_CACHE_TTL = 1.0
+_GLOBAL_IP_BLOCK_CACHE_TTL = 30.0
+_GLOBAL_IP_BLOCK_CACHE_STALE_TTL = 300.0
 
 def _invalidate_global_ip_block_cache(ip: str):
     with _GLOBAL_IP_BLOCK_CACHE_LOCK:
         _GLOBAL_IP_BLOCK_CACHE.pop(ip, None)
+
+_GLOBAL_IP_BLOCK_LOG_LAST: dict[str, float] = {}
+
+def _log_ip_blacklist_failure(error_type: str):
+    now_mono = time.monotonic()
+    last = _GLOBAL_IP_BLOCK_LOG_LAST.get(error_type, 0.0)
+    if now_mono - last >= 60.0:
+        _GLOBAL_IP_BLOCK_LOG_LAST[error_type] = now_mono
+        print('global IP blacklist check failed:', error_type)
 
 @app.middleware('http')
 async def add_security_headers(request: Request, call_next):
@@ -327,10 +360,25 @@ async def add_security_headers(request: Request, call_next):
                     from fastapi.responses import PlainTextResponse
                     return PlainTextResponse('Access denied. This IP address is blocked.', status_code=403)
             except Exception as exc:
-                # Fail closed: a database lookup failure must never bypass the blacklist.
-                print('global IP blacklist check failed:', type(exc).__name__)
-                from fastapi.responses import PlainTextResponse
-                return PlainTextResponse('Access temporarily unavailable.', status_code=503)
+                # Use a recently verified decision during a brief DB-pool outage.
+                # A stale "blocked" decision remains blocked; a stale "allowed"
+                # decision is reused only for a short bounded period. If no
+                # trustworthy cached decision exists, retain fail-closed behavior.
+                stale_decision = None
+                with _GLOBAL_IP_BLOCK_CACHE_LOCK:
+                    stale = _GLOBAL_IP_BLOCK_CACHE.get(client_ip)
+                    if stale and now_mono - stale[0] <= _GLOBAL_IP_BLOCK_CACHE_STALE_TTL:
+                        stale_decision = stale[1]
+                if stale_decision is True:
+                    from fastapi.responses import PlainTextResponse
+                    return PlainTextResponse('Access denied. This IP address is blocked.', status_code=403)
+                if stale_decision is False:
+                    # Do not emit one log line for every request during an outage.
+                    _log_ip_blacklist_failure(type(exc).__name__)
+                else:
+                    _log_ip_blacklist_failure(type(exc).__name__)
+                    from fastapi.responses import PlainTextResponse
+                    return PlainTextResponse('Access temporarily unavailable.', status_code=503)
     response = await call_next(request)
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('X-Frame-Options', 'DENY')
@@ -1183,6 +1231,7 @@ async def disconnect_telegram_account(account_id: int, db: Session = Depends(get
         except Exception as exc:
             print('telegram account disconnect:', account_id, type(exc).__name__)
     _TELEGRAM_PROFILE_CACHE.pop(account_id, None)
+    _TELEGRAM_DIALOG_CACHE.pop(account_id, None)
     with SessionLocal() as write_db:
         row = write_db.get(TgAccount, account_id)
         if row and row.status != 'deleted':
@@ -1212,6 +1261,7 @@ async def delete_telegram_account(account_id: int, db: Session = Depends(get_db)
             print('telegram account delete disconnect:', account_id, type(exc).__name__)
     _TELEGRAM_ACCOUNT_AVATAR_CACHE.pop(account_id, None)
     _TELEGRAM_PROFILE_CACHE.pop(account_id, None)
+    _TELEGRAM_DIALOG_CACHE.pop(account_id, None)
     with SessionLocal() as write_db:
         row = write_db.get(TgAccount, account_id)
         if not row or row.status == 'deleted':
@@ -1277,6 +1327,11 @@ async def admin_telegram_account_profile(account_id: int, actor: User = Depends(
     if actor.role != 'superadmin' and not ({'telegram.connect','telegram.sync'} & set(user_permissions(actor))):
         raise HTTPException(403, 'Missing Telegram account permission')
 
+    now_ts = time.time()
+    cached = _TELEGRAM_PROFILE_CACHE.get(account_id)
+    if not refresh and cached and now_ts - cached[0] < _TELEGRAM_PROFILE_CACHE_TTL:
+        return dict(cached[1])
+
     # Read the account label in a short-lived DB session, then release the
     # connection before any Telegram network call.
     try:
@@ -1290,11 +1345,6 @@ async def admin_telegram_account_profile(account_id: int, actor: User = Depends(
     except Exception as exc:
         print(f'telegram account profile database lookup failed account_id={account_id}: {type(exc).__name__}: {str(exc)[:240]}')
         raise HTTPException(503, '无法读取 Telegram 账号数据库记录。请检查 Railway 数据库迁移日志后重试。')
-
-    now_ts = time.time()
-    cached = _TELEGRAM_PROFILE_CACHE.get(account_id)
-    if not refresh and cached and now_ts - cached[0] < _TELEGRAM_PROFILE_CACHE_TTL:
-        return dict(cached[1])
 
     client = tg._clients.get(account_id)
     if not client or not client.is_connected():
@@ -1476,7 +1526,7 @@ async def _customer_avatar_response(cid: int, customer: Customer):
         # Resolve non-user peers and older records through this account's dialogs.
         if entity is None:
             try:
-                dialogs = await asyncio.wait_for(tg.collect_dialogs(client), timeout=12)
+                dialogs = await _cached_telegram_dialogs(account_id, client)
                 target_id = int(peer_id)
                 match = next((item for item in dialogs if int(getattr(item, 'id', 0)) == target_id), None)
                 if match is not None:
@@ -1522,24 +1572,13 @@ async def admin_customer_avatar(cid:int, db:Session=Depends(get_db), actor:User=
         fallback = b'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><rect width="160" height="160" rx="80" fill="#26364d"/><circle cx="80" cy="61" r="29" fill="#91a4bd"/><path d="M25 145c5-30 26-46 55-46s50 16 55 46" fill="#91a4bd"/></svg>'
         return Response(content=fallback, media_type='image/svg+xml', headers={'Cache-Control':'no-store','X-Avatar-Placeholder':'1'})
 
-def validate_customer_assignment_target(actor: User, target: User):
-    # Super administrators may assign across every employee department, including
-    # Online Service. Delegated administrators retain the previous role boundary.
-    if actor.role == 'superadmin':
-        allowed_roles = ('employee', 'chatting', 'finding', 'online_service')
-        if target.role not in allowed_roles:
-            raise HTTPException(400, 'Customers can only be assigned to active employee accounts, not administrator accounts.')
-        return
-    if target.role not in ('employee', 'chatting', 'finding'):
-        raise HTTPException(400, 'Customers can only be assigned to Chatting or Finding employees')
-
 @app.post('/api/admin/assign')
 def assign(data:AssignIn, db:Session=Depends(get_db), actor:User=Depends(admin)):
     require_permission(actor, 'customers.assign')
     c=db.get(Customer,data.customer_id); u=db.get(User,data.user_id)
     if c and c.is_saved_messages: raise HTTPException(403, 'Saved Messages is private to administrators and cannot be assigned to employees.')
     if not c or not u or not u.active: raise HTTPException(404,'Customer or active user not found')
-    validate_customer_assignment_target(actor, u)
+    if u.role not in ('employee', 'chatting', 'finding'): raise HTTPException(400, 'Customers can only be assigned to Chatting or Finding employees')
     # Reassignment revokes old active assignments but never deletes history/messages/tags.
     old=db.query(Assignment).filter_by(customer_id=c.id,active=True).all()
     for a in old: a.active=False; a.revoked_at=datetime.now(timezone.utc)
@@ -1552,7 +1591,7 @@ def bulk_assign(data:BulkAssignIn, db:Session=Depends(get_db), actor:User=Depend
     require_permission(actor, 'customers.assign')
     u=db.get(User,data.user_id)
     if not u or not u.active: raise HTTPException(404,'Active user not found')
-    validate_customer_assignment_target(actor, u)
+    if u.role not in ('employee', 'chatting', 'finding'): raise HTTPException(400, 'Customers can only be assigned to Chatting or Finding employees')
     if not data.customer_ids: raise HTTPException(400, 'Select at least one customer')
     if len(data.customer_ids) > 500: raise HTTPException(400, 'Bulk assignment is limited to 500 customers at a time')
     selected = db.query(Customer).filter(Customer.id.in_(data.customer_ids)).all()

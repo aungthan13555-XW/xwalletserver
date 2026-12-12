@@ -28,10 +28,10 @@ else:
         # Railway Hobby should not have every web request open its own DB socket.
         # Keep the default footprint modest and let short transactions queue safely.
         # Tune only after checking the actual PostgreSQL connection limit.
-        "pool_size": max(2, int(os.getenv("DB_POOL_SIZE", "8"))),
-        "max_overflow": max(0, int(os.getenv("DB_MAX_OVERFLOW", "4"))),
-        "pool_timeout": max(2, int(os.getenv("DB_POOL_TIMEOUT", "4"))),
-        "pool_recycle": max(60, int(os.getenv("DB_POOL_RECYCLE", "1200"))),
+        "pool_size": max(2, int(os.getenv("DB_POOL_SIZE", "10"))),
+        "max_overflow": max(0, int(os.getenv("DB_MAX_OVERFLOW", "6"))),
+        "pool_timeout": max(10, int(os.getenv("DB_POOL_TIMEOUT", "20"))),
+        "pool_recycle": max(60, int(os.getenv("DB_POOL_RECYCLE", "900"))),
         "pool_use_lifo": True,
         "connect_args": {"connect_timeout": 10, "application_name": "xwallet-chat-server"},
     }
