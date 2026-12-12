@@ -2203,11 +2203,10 @@ def update_customer_workspace_state(cid: int, data: dict, db: Session = Depends(
     return {'ok': True, 'archived': row.is_archived, 'pinned': row.is_pinned, 'manual_unread': row.manual_unread}
 
 @app.post('/api/customers/{cid}/read')
-def mark_read(cid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
-    if not can_access(db,user,cid): raise HTTPException(404,'Customer not found')
+async def mark_read(cid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
+    if not can_access(db,user,cid):
+        raise HTTPException(404,'Customer not found')
     latest_id = db.query(func.max(Message.id)).filter(Message.customer_id == cid).scalar() or 0
-    # Concurrent inbox polling and customer-open requests can race on the unique
-    # (customer_id, user_id) key. Use one atomic upsert instead of SELECT+INSERT.
     values = {'customer_id': cid, 'user_id': user.id, 'last_read_message_id': int(latest_id)}
     dialect = db.get_bind().dialect.name
     if dialect == 'postgresql':
@@ -2215,29 +2214,45 @@ def mark_read(cid:int, db:Session=Depends(get_db), user:User=Depends(current_use
             index_elements=[ReadState.customer_id, ReadState.user_id],
             set_={'last_read_message_id': int(latest_id)}
         )
+        db.execute(stmt)
     elif dialect == 'sqlite':
         stmt = sqlite_insert(ReadState).values(**values).on_conflict_do_update(
             index_elements=[ReadState.customer_id, ReadState.user_id],
             set_={'last_read_message_id': int(latest_id)}
         )
+        db.execute(stmt)
     else:
-        # Portable fallback for other SQLAlchemy dialects.
-        state = db.query(ReadState).filter_by(customer_id=cid, user_id=user.id).first()
-        if state is None:
-            state = ReadState(**values); db.add(state)
+        state_row = db.query(ReadState).filter_by(customer_id=cid, user_id=user.id).first()
+        if state_row is None:
+            db.add(ReadState(**values))
         else:
-            state.last_read_message_id = int(latest_id)
-        state = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
-        if state:
-            state.manual_unread = False
-        db.commit()
-        return {'ok': True, 'last_read_message_id': int(latest_id)}
-    db.execute(stmt)
-    state = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
-    if state and state.manual_unread:
-        state.manual_unread = False
+            state_row.last_read_message_id = int(latest_id)
+    customer_state = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
+    if customer_state and customer_state.manual_unread:
+        customer_state.manual_unread = False
+    # Capture the exact Telegram dialog and maximum incoming Telegram message ID
+    # before releasing the SQL connection for the network acknowledgement.
+    customer = db.get(Customer, cid)
+    account_id = customer.account_id if customer else None
+    peer_id = customer.telegram_peer_id if customer else None
+    incoming_rows = db.query(Message.telegram_message_id).filter(
+        Message.customer_id == cid, Message.direction == 'in'
+    ).all()
+    telegram_max_id = 0
+    for (message_id,) in incoming_rows:
+        try:
+            telegram_max_id = max(telegram_max_id, int(message_id))
+        except (TypeError, ValueError):
+            continue
     db.commit()
-    return {'ok': True, 'last_read_message_id': int(latest_id)}
+    db.close()
+    telegram_read_synced = False
+    if account_id and peer_id and telegram_max_id > 0:
+        try:
+            telegram_read_synced = await tg.acknowledge_customer_read(account_id, peer_id, telegram_max_id)
+        except Exception as exc:
+            print('Telegram incoming read acknowledgement failed:', cid, type(exc).__name__, str(exc)[:180])
+    return {'ok': True, 'last_read_message_id': int(latest_id), 'telegram_read_synced': telegram_read_synced}
 
 @app.get('/api/customers/{cid}/tags')
 def get_tags(cid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
@@ -2491,7 +2506,7 @@ def ingest_attendance_event(data: AttendanceIngestIn, x_attendance_secret: str =
     _validate_attendance_group_id(cfg.group_chat_id, data.group_chat_id)
 
     action = data.action.strip().lower()
-    if action not in ('break', 'start', 'out', 'return', 'back', 'in'):
+    if action not in ('break', 'start', 'out', 'return', 'back', 'in', 'checkin', 'checkout'):
         raise HTTPException(400, 'action must be break or return.')
     telegram_user_id = data.telegram_user_id.strip()
     if not re.fullmatch(r'\d{3,20}', telegram_user_id):
@@ -2522,7 +2537,16 @@ def ingest_attendance_event(data: AttendanceIngestIn, x_attendance_secret: str =
         state = EmployeeBreakState(user_id=employee.id)
         db.add(state)
 
-    if action in ('break', 'start', 'out'):
+    if action == 'checkout':
+        # A completed shift is an intentional off-duty state, not an unexpected
+        # browser disconnect. Keep it until the next check-in event.
+        state.break_started_at = None
+        state.last_action = 'checkout'
+    elif action == 'checkin':
+        state.break_started_at = None
+        state.last_action = 'checkin'
+        state.last_return_at = event_time
+    elif action in ('break', 'start', 'out'):
         if state.break_started_at is None:
             reason = _normalize_break_type(data.break_type)
             state.break_started_at = event_time
@@ -2620,9 +2644,9 @@ async def employee_offline_alert_loop():
                             last_seen = latest.last_seen
                             if last_seen.tzinfo is None:
                                 last_seen = last_seen.replace(tzinfo=timezone.utc)
-                            online = latest.is_active and (datetime.now(timezone.utc) - last_seen).total_seconds() <= 90
+                            online = latest.is_active and (datetime.now(timezone.utc) - last_seen).total_seconds() <= 300
                             break_state = db.get(EmployeeBreakState, user.id)
-                            if break_state and break_state.break_started_at:
+                            if break_state and (break_state.break_started_at or break_state.last_action == 'checkout'):
                                 continue
                             state = db.query(EmployeeAlertState).filter_by(user_id=user.id).first()
                             if online:
@@ -2690,7 +2714,7 @@ async def employee_offline_alert_loop():
             raise
         except Exception as exc:
             print('employee offline alert monitor error:', repr(exc))
-        await asyncio.sleep(60)
+        await asyncio.sleep(120)
 
 @app.get('/api/admin/employee-ip-rules')
 def list_employee_ip_rules(db: Session = Depends(get_db), actor: User = Depends(admin)):
@@ -2761,9 +2785,9 @@ def stats(db:Session=Depends(get_db), actor:User=Depends(admin)):
     for row in presence_rows:
         last = row.last_seen if row.last_seen.tzinfo else row.last_seen.replace(tzinfo=timezone.utc)
         current = latest_by_user.get(row.user_id)
-        fresh_active = bool(row.is_active and (now_utc - last).total_seconds() <= 90)
+        fresh_active = bool(row.is_active and (now_utc - last).total_seconds() <= 300)
         current_fresh_active = bool(current and current[1].is_active and
-                                    (now_utc - current[0]).total_seconds() <= 90)
+                                    (now_utc - current[0]).total_seconds() <= 300)
         if current is None or (fresh_active and not current_fresh_active) or (
             fresh_active == current_fresh_active and last > current[0]
         ):
@@ -2832,7 +2856,7 @@ def stats(db:Session=Depends(get_db), actor:User=Depends(admin)):
     for u in users:
         presence = latest_by_user.get(u.id)
         last_seen, session = presence if presence else (None, None)
-        online = bool(session and session.is_active and last_seen and (now_utc - last_seen).total_seconds() <= 90 and u.active)
+        online = bool(session and session.is_active and last_seen and (now_utc - last_seen).total_seconds() <= 300 and u.active)
         assigned_customer_ids = assigned_by_user.get(u.id, set())
         today_inbound = sum(inbound_by_customer.get(cid, 0) for cid in assigned_customer_ids)
         login_at = session.login_at if session else None

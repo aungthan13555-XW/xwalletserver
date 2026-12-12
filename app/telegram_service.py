@@ -1152,6 +1152,29 @@ def _account_send_semaphore(account_id: int):
     return _ACCOUNT_SEND_SEMAPHORES.setdefault(account_id, asyncio.Semaphore(3))
 
 
+async def acknowledge_customer_read(account_id: int, peer_id: str, max_message_id: int) -> bool:
+    """Acknowledge incoming messages as read on the linked personal Telegram account."""
+    client = _clients.get(int(account_id))
+    if not client or not client.is_connected():
+        return False
+    try:
+        peer = await client.get_input_entity(int(peer_id))
+        # Include the current Telegram dialog tail, not only messages already
+        # imported into PostgreSQL, so an unread item arriving just before the
+        # employee opens the CRM conversation is cleared as well.
+        latest = await client.get_messages(peer, limit=1)
+        latest_message = latest[0] if latest else None
+        ack_max_id = max(int(max_message_id or 0), int(getattr(latest_message, 'id', 0) or 0))
+        if ack_max_id <= 0:
+            return True
+        async with _account_send_semaphore(int(account_id)):
+            await client.send_read_acknowledge(peer, max_id=ack_max_id)
+        return True
+    except Exception as exc:
+        print('Telegram read acknowledgement:', int(account_id), repr(exc))
+        return False
+
+
 async def _ensure_saved_messages_client(account_id: int):
     """Reconnect the assigned Telegram session on demand for employee Saved Messages.
 
