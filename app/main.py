@@ -329,56 +329,9 @@ def _log_ip_blacklist_failure(error_type: str):
 
 @app.middleware('http')
 async def add_security_headers(request: Request, call_next):
-    # Enforce blocked employee IPs before serving login HTML, static assets or APIs.
-    # Resolve the visitor IP from Railway's forwarded headers, then use the indexed
-    # ip_address lookup rather than loading every blocked IP on every HTTP request.
-    if request.url.path not in ('/api/health', '/api/health/ready'):
-        client_ip = request_client_ip(request)
-        if client_ip:
-            try:
-                now_mono = time.monotonic()
-                with _GLOBAL_IP_BLOCK_CACHE_LOCK:
-                    cached = _GLOBAL_IP_BLOCK_CACHE.get(client_ip)
-                    if cached and now_mono - cached[0] < _GLOBAL_IP_BLOCK_CACHE_TTL:
-                        is_blocked = cached[1]
-                    else:
-                        is_blocked = None
-                if is_blocked is None:
-                    with SessionLocal() as ip_db:
-                        is_blocked = ip_db.query(EmployeeIPRule.id).filter(
-                            EmployeeIPRule.rule_type == 'block',
-                            EmployeeIPRule.ip_address == client_ip
-                        ).first() is not None
-                    with _GLOBAL_IP_BLOCK_CACHE_LOCK:
-                        _GLOBAL_IP_BLOCK_CACHE[client_ip] = (now_mono, bool(is_blocked))
-                        if len(_GLOBAL_IP_BLOCK_CACHE) > 2048:
-                            cutoff = now_mono - _GLOBAL_IP_BLOCK_CACHE_TTL
-                            for key, value in list(_GLOBAL_IP_BLOCK_CACHE.items()):
-                                if value[0] < cutoff:
-                                    _GLOBAL_IP_BLOCK_CACHE.pop(key, None)
-                if is_blocked:
-                    from fastapi.responses import PlainTextResponse
-                    return PlainTextResponse('Access denied. This IP address is blocked.', status_code=403)
-            except Exception as exc:
-                # Use a recently verified decision during a brief DB-pool outage.
-                # A stale "blocked" decision remains blocked; a stale "allowed"
-                # decision is reused only for a short bounded period. If no
-                # trustworthy cached decision exists, retain fail-closed behavior.
-                stale_decision = None
-                with _GLOBAL_IP_BLOCK_CACHE_LOCK:
-                    stale = _GLOBAL_IP_BLOCK_CACHE.get(client_ip)
-                    if stale and now_mono - stale[0] <= _GLOBAL_IP_BLOCK_CACHE_STALE_TTL:
-                        stale_decision = stale[1]
-                if stale_decision is True:
-                    from fastapi.responses import PlainTextResponse
-                    return PlainTextResponse('Access denied. This IP address is blocked.', status_code=403)
-                if stale_decision is False:
-                    # Do not emit one log line for every request during an outage.
-                    _log_ip_blacklist_failure(type(exc).__name__)
-                else:
-                    _log_ip_blacklist_failure(type(exc).__name__)
-                    from fastapi.responses import PlainTextResponse
-                    return PlainTextResponse('Access temporarily unavailable.', status_code=503)
+    # Employee IP restrictions are enforced per authenticated account in
+    # current_user() and during password/2FA login. A global IP-only middleware
+    # check would incorrectly block admins and unrelated employees sharing that IP.
     response = await call_next(request)
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('X-Frame-Options', 'DENY')
@@ -463,10 +416,13 @@ def enforce_employee_ip_policy(db: Session, user: User, request: Request):
     rules = db.query(EmployeeIPRule).filter(EmployeeIPRule.user_id == user.id).all()
     blocked = {r.ip_address for r in rules if r.rule_type == 'block'}
     allowed = {r.ip_address for r in rules if r.rule_type == 'allow'}
+    # An explicit Super Admin allow rule is the recovery override for a blocked IP.
+    if ip in allowed:
+        return
     if ip in blocked:
-        raise HTTPException(403, 'This IP address is blocked for this employee account.')
-    if allowed and ip not in allowed:
-        raise HTTPException(403, 'This employee account can only log in from an approved IP address.')
+        raise HTTPException(403, 'This IP address is blocked for this employee account. Contact Super Admin to whitelist it.')
+    if allowed:
+        raise HTTPException(403, 'This employee account can only log in from an approved IP address. Contact Super Admin to whitelist this IP.')
 
 class LoginIn(BaseModel): username: str = Field(min_length=1, max_length=80); password: str = Field(min_length=1, max_length=128); expected_role: str = ''; expected_username: str = ''
 class TwoFactorVerifyIn(BaseModel): challenge_token: str = Field(min_length=20, max_length=4096); code: str = Field(min_length=6, max_length=8)
@@ -718,7 +674,7 @@ def verify_login_2fa(data: TwoFactorVerifyIn, request: Request, db: Session = De
     audit(db, user, 'auth.login_2fa', 'user', user.id, f'role={user.role}')
     return {'token': create_token(user.id,user.role,session_key), 'session_key': session_key, 'user': {'id':user.id,'public_id':user.public_id,'username':user.username,'role':user.role,'team_id':user.team_id,'totp_enabled':True}}
 
-def current_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+def current_user(request: Request, authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
     if not authorization or not authorization.startswith('Bearer '): raise HTTPException(401,'Login required')
     payload = decode_token(authorization[7:])
     if not payload or payload.get('purpose') is not None: raise HTTPException(401,'Invalid or expired session')
@@ -732,6 +688,9 @@ def current_user(authorization: str | None = Header(default=None), db: Session =
     ).first()
     if not active_session:
         raise HTTPException(401, 'This account was signed in on another device. Please log in again.')
+    # Re-check on every authenticated request so adding a block rule immediately
+    # stops an existing employee session; Super Admin allow rules restore access.
+    enforce_employee_ip_policy(db, user, request)
     return user
 
 def admin(user: User = Depends(current_user)):
@@ -753,6 +712,31 @@ def audit(db, actor, action, typ='', target='', detail=''):
     except Exception as exc:
         db.rollback()
         print('audit write failed:', repr(exc))
+
+def resolve_workspace_owner(db: Session, actor: User, customer_id: int, target_user_id: int | None = None) -> int:
+    """Resolve the employee owner for shared admin/employee inbox state."""
+    if target_user_id is None or int(target_user_id) == actor.id:
+        return actor.id
+    if actor.role not in ('superadmin', 'admin'):
+        raise HTTPException(403, 'Only administrators can update another employee workspace.')
+    target = db.get(User, int(target_user_id))
+    if not target or not target.active or target.role not in ('employee', 'chatting', 'finding', 'online_service'):
+        raise HTTPException(404, 'Employee account not found.')
+    customer = db.get(Customer, customer_id)
+    if not customer:
+        raise HTTPException(404, 'Customer not found.')
+    if customer.is_saved_messages:
+        assigned = db.query(TgAccount.id).filter(
+            TgAccount.id == customer.account_id, TgAccount.assigned_user_id == target.id, TgAccount.status != 'deleted'
+        ).first() is not None
+    else:
+        assigned = db.query(Assignment.id).filter_by(
+            customer_id=customer_id, user_id=target.id, active=True
+        ).first() is not None
+    if not assigned:
+        raise HTTPException(403, 'This customer is not assigned to the selected employee.')
+    return target.id
+
 
 def can_access(db: Session, user: User, customer_id: int):
     customer = db.get(Customer, customer_id)
@@ -1748,13 +1732,14 @@ def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
     ).all()
     business_label_by_customer = {tag.customer_id: tag.value for tag in business_tags}
 
-    # Read state is per signed-in user, including admins. This keeps the
-    # Unread/Unreplied filters consistent for every workspace role.
+    # When an administrator is viewing a selected employee, use that employee's
+    # read cursor and workspace flags so admin changes are reflected in the employee inbox.
+    workspace_owner_id = employee_id if employee_id is not None and user.role in ('superadmin', 'admin') else user.id
     unread_rows = db.query(
         Message.customer_id, func.count(Message.id)
     ).outerjoin(
         ReadState,
-        and_(ReadState.customer_id == Message.customer_id, ReadState.user_id == user.id)
+        and_(ReadState.customer_id == Message.customer_id, ReadState.user_id == workspace_owner_id)
     ).filter(
         Message.customer_id.in_(customer_ids),
         Message.direction == 'in',
@@ -1763,7 +1748,7 @@ def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
     unread_by_customer = {cid: count for cid, count in unread_rows}
 
     state_rows = db.query(CustomerUserState).filter(
-        CustomerUserState.user_id == user.id, CustomerUserState.customer_id.in_(customer_ids)
+        CustomerUserState.user_id == workspace_owner_id, CustomerUserState.customer_id.in_(customer_ids)
     ).all()
     workspace_state = {row.customer_id: row for row in state_rows}
     nickname_tags = db.query(Tag).filter(
@@ -2231,10 +2216,11 @@ async def forward_chat_message(mid:int, data:ForwardIn, db:Session=Depends(get_d
         raise HTTPException(502,'Telegram forward failed: '+str(exc)[:240])
 
 @app.get('/api/customers/{cid}/workspace-state')
-def get_customer_workspace_state(cid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def get_customer_workspace_state(cid: int, target_user_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)):
     if not can_access(db, user, cid):
         raise HTTPException(404, 'Customer not found')
-    row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
+    owner_id = resolve_workspace_owner(db, user, cid, target_user_id)
+    row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=owner_id).first()
     return {'archived': bool(row and row.is_archived), 'pinned': bool(row and row.is_pinned),
             'manual_unread': bool(row and row.manual_unread)}
 
@@ -2242,34 +2228,38 @@ def get_customer_workspace_state(cid: int, db: Session = Depends(get_db), user: 
 def update_customer_workspace_state(cid: int, data: dict, db: Session = Depends(get_db), user: User = Depends(current_user)):
     if not can_access(db, user, cid):
         raise HTTPException(404, 'Customer not found')
+    target_user_id = data.get('target_user_id')
+    owner_id = resolve_workspace_owner(db, user, cid, target_user_id)
     allowed = {'archived', 'pinned', 'manual_unread'}
-    if not data or any(key not in allowed for key in data):
+    state_data = {key: value for key, value in data.items() if key != 'target_user_id'}
+    if not state_data or any(key not in allowed for key in state_data):
         raise HTTPException(400, 'Unsupported workspace state')
-    row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
+    row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=owner_id).first()
     if row is None:
         try:
             with db.begin_nested():
-                row = CustomerUserState(customer_id=cid, user_id=user.id)
+                row = CustomerUserState(customer_id=cid, user_id=owner_id)
                 db.add(row)
                 db.flush()
         except IntegrityError:
-            row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
+            row = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=owner_id).first()
     if row is None:
         raise HTTPException(409, 'Unable to initialize this employee customer state. Please retry.')
-    for key, value in data.items():
+    for key, value in state_data.items():
         if not isinstance(value, bool):
             raise HTTPException(400, f'{key} must be a boolean')
         setattr(row, {'archived':'is_archived','pinned':'is_pinned','manual_unread':'manual_unread'}[key], value)
     row.updated_at = datetime.now(timezone.utc)
     db.commit()
-    return {'ok': True, 'archived': row.is_archived, 'pinned': row.is_pinned, 'manual_unread': row.manual_unread}
+    return {'ok': True, 'target_user_id': owner_id, 'archived': row.is_archived, 'pinned': row.is_pinned, 'manual_unread': row.manual_unread}
 
 @app.post('/api/customers/{cid}/read')
-async def mark_read(cid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
+async def mark_read(cid:int, target_user_id:int|None=None, db:Session=Depends(get_db), user:User=Depends(current_user)):
     if not can_access(db,user,cid):
         raise HTTPException(404,'Customer not found')
+    owner_id = resolve_workspace_owner(db, user, cid, target_user_id)
     latest_id = db.query(func.max(Message.id)).filter(Message.customer_id == cid).scalar() or 0
-    values = {'customer_id': cid, 'user_id': user.id, 'last_read_message_id': int(latest_id)}
+    values = {'customer_id': cid, 'user_id': owner_id, 'last_read_message_id': int(latest_id)}
     dialect = db.get_bind().dialect.name
     if dialect == 'postgresql':
         stmt = pg_insert(ReadState).values(**values).on_conflict_do_update(
@@ -2284,12 +2274,12 @@ async def mark_read(cid:int, db:Session=Depends(get_db), user:User=Depends(curre
         )
         db.execute(stmt)
     else:
-        state_row = db.query(ReadState).filter_by(customer_id=cid, user_id=user.id).first()
+        state_row = db.query(ReadState).filter_by(customer_id=cid, user_id=owner_id).first()
         if state_row is None:
             db.add(ReadState(**values))
         else:
             state_row.last_read_message_id = int(latest_id)
-    customer_state = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=user.id).first()
+    customer_state = db.query(CustomerUserState).filter_by(customer_id=cid, user_id=owner_id).first()
     if customer_state and customer_state.manual_unread:
         customer_state.manual_unread = False
     # Capture the exact Telegram dialog and maximum incoming Telegram message ID

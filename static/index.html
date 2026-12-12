@@ -984,6 +984,10 @@ function openGalleryMedia(messageId){
  if(item.kind==='image'){const img=document.createElement('img');img.src=url;img.alt='Telegram photo';img.style.cssText='max-width:94vw;max-height:88vh;object-fit:contain';content.appendChild(img);}else{const video=document.createElement('video');video.src=url;video.controls=true;video.autoplay=true;video.playsInline=true;video.style.cssText='max-width:94vw;max-height:88vh';content.appendChild(video);}
 }
 let contextCustomerId=null;
+function selectedWorkspaceEmployeeId(){
+ const selected=$('inbox-employee-filter')?.value||'';
+ return me&&['superadmin','admin'].includes(me.role)&&selected?Number(selected):null;
+}
 function openCustomerContextMenu(event, customerId){
  event.preventDefault();event.stopPropagation();contextCustomerId=Number(customerId);
  const menu=$('customer-context-menu');const c=customers.find(x=>Number(x.id)===contextCustomerId);
@@ -1007,9 +1011,11 @@ async function customerMenuAction(action){
  const id=contextCustomerId;const menu=$('customer-context-menu');menu?.classList.remove('visible');if(!id)return;
  const c=customers.find(x=>Number(x.id)===id);
  try{
-  if(action==='archive')await api('/customers/'+id+'/workspace-state',{method:'POST',body:JSON.stringify({archived:!c?.is_archived})});
-  else if(action==='pin')await api('/customers/'+id+'/workspace-state',{method:'POST',body:JSON.stringify({pinned:!c?.is_pinned})});
-  else if(action==='unread')await api('/customers/'+id+'/workspace-state',{method:'POST',body:JSON.stringify({manual_unread:true})});
+  const targetUserId=selectedWorkspaceEmployeeId();
+  const targetField=targetUserId?{target_user_id:targetUserId}:{};
+  if(action==='archive')await api('/customers/'+id+'/workspace-state',{method:'POST',body:JSON.stringify({...targetField,archived:!c?.is_archived})});
+  else if(action==='pin')await api('/customers/'+id+'/workspace-state',{method:'POST',body:JSON.stringify({...targetField,pinned:!c?.is_pinned})});
+  else if(action==='unread')await api('/customers/'+id+'/workspace-state',{method:'POST',body:JSON.stringify({...targetField,manual_unread:true})});
   await renderInbox();
  }catch(e){showModal('Customer action failed',e.message,true);}
 }
@@ -1034,7 +1040,7 @@ async function openCustomer(id){
  }
  // Persist the read cursor immediately. Once saved, refresh the server-backed
  // inbox so the red count stays cleared after the next poll or page refresh.
- const markReadImmediately=api('/customers/'+id+'/read',{method:'POST'}).then(result=>{
+ const markReadImmediately=api('/customers/'+id+'/read'+(selectedWorkspaceEmployeeId()?'?target_user_id='+selectedWorkspaceEmployeeId():''),{method:'POST'}).then(result=>{
   readCursorByCustomer.set(Number(id),Number(result?.last_read_message_id||openedMessageCursor));
   if(loadId===activeMessageLoad&&Number(activeCustomer)===Number(id)){
    if(c){c.unread=0;c.manual_unread=false;}
@@ -1115,7 +1121,7 @@ async function refreshActiveConversation(expectedLastId){
     renderMessageList(merged);
     activeLastMessageId=merged.reduce((max,item)=>Math.max(max,Number(item.id)||0),cursor);
     writeCustomerMessageCache(customerId,merged).catch(()=>{});
-    api('/customers/'+customerId+'/read',{method:'POST'}).catch(()=>{});
+    api('/customers/'+customerId+'/read'+(selectedWorkspaceEmployeeId()?'?target_user_id='+selectedWorkspaceEmployeeId():''),{method:'POST'}).catch(()=>{});
    }
   }catch(e){console.warn('Live conversation refresh failed:',e.message)}
  })().finally(()=>{activeRefreshInFlight=null});
@@ -1303,7 +1309,7 @@ async function loadEmployeeIPRules(){
 async function addEmployeeIPRule(){
  const userId=$('ip-rule-user')?.value, ip=$('ip-rule-address')?.value.trim(), type=$('ip-rule-type')?.value||'allow', note=$('ip-rule-note')?.value.trim()||'';
  if(!userId||!ip)return showModal('信息不完整','请选择员工并填写 IP 地址。',true);
- try{await api('/admin/employee-ip-rules',{method:'POST',body:JSON.stringify({user_id:Number(userId),ip_address:ip,rule_type:type,note})});$('ip-rule-address').value='';$('ip-rule-note').value='';await loadEmployeeIPRules();showModal('IP 规则已保存',type==='allow'?'该 IP 已加入员工白名单。':'该 IP 已加入员工黑名单。');}
+ try{await api('/admin/employee-ip-rules',{method:'POST',body:JSON.stringify({user_id:Number(userId),ip_address:ip,rule_type:type,note})});$('ip-rule-address').value='';$('ip-rule-note').value='';await loadEmployeeIPRules();showModal('IP 规则已保存',type==='allow'?'该 IP 已加入员工白名单。若同一 IP 同时存在黑名单规则，白名单优先；员工可立即恢复访问。':'该员工从该 IP 发起的登录及后续 API 请求将立即被拒绝；已登录会话也会在下一次请求时被拦截。');}
  catch(e){showModal('保存失败',e.message,true)}
 }
 async function deleteEmployeeIPRule(id){
