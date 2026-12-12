@@ -1572,13 +1572,25 @@ async def admin_customer_avatar(cid:int, db:Session=Depends(get_db), actor:User=
         fallback = b'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><rect width="160" height="160" rx="80" fill="#26364d"/><circle cx="80" cy="61" r="29" fill="#91a4bd"/><path d="M25 145c5-30 26-46 55-46s50 16 55 46" fill="#91a4bd"/></svg>'
         return Response(content=fallback, media_type='image/svg+xml', headers={'Cache-Control':'no-store','X-Avatar-Placeholder':'1'})
 
+def validate_customer_assignment_target(actor: User, target: User):
+    # Super administrators can assign to any active employee regardless of team.
+    # Team membership is intentionally not checked: Chatting, Finding, Admin,
+    # Service, and custom teams are all valid employee destinations.
+    if actor.role == 'superadmin':
+        if target.role not in ('employee', 'chatting', 'finding', 'online_service'):
+            raise HTTPException(400, 'Customers can only be assigned to active employee accounts, not administrator accounts.')
+        return
+    # Preserve the existing delegated-admin boundary.
+    if target.role not in ('employee', 'chatting', 'finding'):
+        raise HTTPException(400, 'Customers can only be assigned to Chatting or Finding employees')
+
 @app.post('/api/admin/assign')
 def assign(data:AssignIn, db:Session=Depends(get_db), actor:User=Depends(admin)):
     require_permission(actor, 'customers.assign')
     c=db.get(Customer,data.customer_id); u=db.get(User,data.user_id)
     if c and c.is_saved_messages: raise HTTPException(403, 'Saved Messages is private to administrators and cannot be assigned to employees.')
     if not c or not u or not u.active: raise HTTPException(404,'Customer or active user not found')
-    if u.role not in ('employee', 'chatting', 'finding'): raise HTTPException(400, 'Customers can only be assigned to Chatting or Finding employees')
+    validate_customer_assignment_target(actor, u)
     # Reassignment revokes old active assignments but never deletes history/messages/tags.
     old=db.query(Assignment).filter_by(customer_id=c.id,active=True).all()
     for a in old: a.active=False; a.revoked_at=datetime.now(timezone.utc)
@@ -1591,7 +1603,7 @@ def bulk_assign(data:BulkAssignIn, db:Session=Depends(get_db), actor:User=Depend
     require_permission(actor, 'customers.assign')
     u=db.get(User,data.user_id)
     if not u or not u.active: raise HTTPException(404,'Active user not found')
-    if u.role not in ('employee', 'chatting', 'finding'): raise HTTPException(400, 'Customers can only be assigned to Chatting or Finding employees')
+    validate_customer_assignment_target(actor, u)
     if not data.customer_ids: raise HTTPException(400, 'Select at least one customer')
     if len(data.customer_ids) > 500: raise HTTPException(400, 'Bulk assignment is limited to 500 customers at a time')
     selected = db.query(Customer).filter(Customer.id.in_(data.customer_ids)).all()
