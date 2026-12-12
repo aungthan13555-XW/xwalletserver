@@ -65,7 +65,13 @@ button.danger{background:#b83a45}
 .channel-frame-wrap{height:calc(100vh - 220px);min-height:520px;background:#15171b;border:1px solid #3a404a;border-radius:12px;overflow:hidden}
 .channel-frame{width:100%;height:100%;border:0;background:#fff}.channel-workspace-status{height:100%;min-height:420px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;color:#cbd5e1;background:#111827}.channel-workspace-status p{max-width:620px;line-height:1.7;color:#94a3b8}
 .twofa-qr{width:220px;height:220px;display:block;background:#fff;padding:10px;border-radius:10px;margin:12px 0}
+
 .customer-filter{max-width:320px;margin:0}
+#customer-account-filter,#customer-employee-filter{color:#e6edf8;background:linear-gradient(180deg,#202f47 0%,#17243a 100%);border:1px solid #42638e;border-radius:9px;box-shadow:inset 0 1px 0 rgba(255,255,255,.045),0 3px 10px rgba(0,0,0,.16);min-height:40px;padding:9px 34px 9px 12px;color-scheme:dark;outline:none;transition:border-color .16s ease,box-shadow .16s ease}
+#customer-account-filter:hover,#customer-employee-filter:hover{border-color:#6d9bd5;background:linear-gradient(180deg,#263a57 0%,#1a2b44 100%)}
+#customer-account-filter:focus,#customer-employee-filter:focus{border-color:#78aef3;box-shadow:0 0 0 3px rgba(67,139,237,.2),inset 0 1px 0 rgba(255,255,255,.05)}
+#customer-account-filter option,#customer-employee-filter option{background:#17243a;color:#e6edf8;padding:9px}
+
 .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 #twofa-step{display:none}
 
@@ -1374,9 +1380,12 @@ async function loadAdmin(){
  if(data['员工账号']){window.xwalletAdminUsers=data['员工账号'];const employeeJump=$('employee-account-jump');if(employeeJump){const previous=employeeJump.value;employeeJump.innerHTML=employeeAccountJumpOptions(data['员工账号']);if(previous)employeeJump.value=previous;}$('users').innerHTML=data['员工账号'].filter(u=>!u.deleted).map(u=>{const canManageTarget=u.role!=='superadmin'&&(me.role==='superadmin'||u.role!=='admin');return `<div class="user-line" id="user-account-${u.id}"><b>${esc(u.username)}</b> · ${roleLabel(u.role)} · ${u.active?'Active':'Disabled'} · User ID ${u.public_id||'------'} · 2FA ${u.totp_enabled?'Enabled':'Not bound'} · Team ${u.team_id??'--'}<div class="user-actions">${canManageTarget&&hasPermission('users.manage_status')?`<button onclick="toggleUser(${u.id},${!u.active})">${u.active?'禁用登录':'恢复账号'}</button>`:''}${canManageTarget&&hasPermission('users.reset_password')?`<button onclick="resetUserPassword(${u.id},'${esc(u.username)}')">Reset Password</button>`:''}${canManageTarget&&hasPermission('users.manage_team')?`<button onclick="changeUserTeam(${u.id},${u.team_id??'null'})">Change Team</button>`:''}${(me.role==='superadmin'||hasPermission('users.manage_2fa'))&& !((u.role==='admin'||u.role==='superadmin')&&me.role!=='superadmin')?`<button onclick="setupUser2FA(${u.id},'${esc(u.username)}')">${u.totp_enabled?'Rebind 2FA':'Set up 2FA'}</button>`:''}${me.role==='superadmin' && u.id!==me.id ? `<button class="secondary" onclick="resetUser2FA(${u.id},'${esc(u.username)}')">Reset 2FA</button>` : ''}${me.role==='superadmin'&&u.role==='admin'?`<button onclick="editAdminPermissions(${u.id},'${esc(u.username)}',${JSON.stringify(u.permissions||[]).replace(/"/g,"'")})">设置权限</button>`:''}${canManageTarget&&hasPermission('users.delete')&&!u.deleted?`<button class="danger" onclick="deleteUserAccount(${u.id},'${esc(u.username)}')">删除账号</button>`:''}${!u.deleted?`<button onclick="showLoginLink('${esc(u.username)}','${esc(u.role)}')">Login Link</button>`:''}</div></div>`}).join('')||'<p class="muted">No employee accounts</p>';const employeeCountNode=$('employee-list-count');if(employeeCountNode)employeeCountNode.textContent=data['员工账号'].filter(u=>!u.deleted).length+' 个账号'; }
  if(data['Telegram 连接账号']){
   const selector=$('customer-account-filter'), previous=selector.value;
-  selector.innerHTML='<option value="">请选择 Telegram 账号 / 历史记录</option>'+data['Telegram 连接账号'].map(a=>`<option value="${a.id}">${a.deleted?'历史归档 · ':''}${esc(a.label)} · Account #${a.id}${a.assigned_username?' · '+esc(a.assigned_username):' · 未绑定员工'}</option>`).join('');
-  if(previous && data['Telegram 连接账号'].some(a=>String(a.id)===previous))selector.value=previous;
-  else if(data['Telegram 连接账号'].length){const firstActive=data['Telegram 连接账号'].find(a=>!a.deleted);selector.value=String((firstActive||data['Telegram 连接账号'][0]).id);}
+  // Only current Telegram accounts are selectable here; archived history remains stored but is excluded from this customer selector.
+  const currentCustomerAccounts=data['Telegram 连接账号'].filter(a=>!a.deleted&&a.status!=='deleted');
+  selector.innerHTML='<option value="">选择当前 Telegram 账号</option>'+currentCustomerAccounts.map(a=>`<option value="${a.id}">${esc(a.label)} · Account #${a.id}${a.assigned_username?' · '+esc(a.assigned_username):' · 未绑定员工'}</option>`).join('');
+  if(previous && currentCustomerAccounts.some(a=>String(a.id)===previous))selector.value=previous;
+  else if(currentCustomerAccounts.length)selector.value=String(currentCustomerAccounts[0].id);
+  else selector.value='';
   const employeeFilter=$('customer-employee-filter');if(employeeFilter&&employeeFilter.value){const linked=data['Telegram 连接账号'].find(a=>String(a.assigned_user_id||'')===employeeFilter.value);if(linked)selector.value=String(linked.id);}
   loadAdminCustomers().catch(err=>console.warn('Customer list refresh failed:',err));
  }
