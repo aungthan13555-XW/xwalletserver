@@ -252,3 +252,10 @@ class EmployeeIPRule(Base):
     note: Mapped[str] = mapped_column(String(255), default='')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint('user_id', 'ip_address', 'rule_type', name='uq_employee_ip_rule'),)
+
+
+class UpgradeContactConfig(Base):
+    __tablename__ = 'upgrade_contact_config'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    telegram_username: Mapped[str] = mapped_column(String(80), default='')
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

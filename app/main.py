@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from .db import Base, engine, get_db, SessionLocal
-from .models import User, Team, TgAccount, Customer, Assignment, Message, Tag, AuditLog, ReadState, PresenceSession, EmployeeAlertConfig, EmployeeAlertState, InboxNotification, AttendanceBotConfig, EmployeeTelegramIdentity, EmployeeBreakState, EmployeeAttendanceEvent, AttendanceIngestReceipt, TelegramLoginChallenge, MessageUserHide, EmployeeIPRule, CustomerUserState
+from .models import User, Team, TgAccount, Customer, Assignment, Message, Tag, AuditLog, ReadState, PresenceSession, EmployeeAlertConfig, EmployeeAlertState, InboxNotification, AttendanceBotConfig, EmployeeTelegramIdentity, EmployeeBreakState, EmployeeAttendanceEvent, AttendanceIngestReceipt, TelegramLoginChallenge, MessageUserHide, EmployeeIPRule, CustomerUserState, UpgradeContactConfig
 from .security import hash_password, verify_password, create_token, decode_token, create_2fa_challenge, encrypt_session, decrypt_session
 from .config import settings
 from . import telegram_service as tg
@@ -214,7 +214,7 @@ def _enforce_admin_quota(db, actor, kind):
         query = query.filter(User.role == 'admin')
     count = query.count()
     if limit <= 0 or count >= limit:
-        raise HTTPException(403, f'{kind.title()} account quota reached ({count}/{limit}). Contact the super administrator.')
+        raise HTTPException(403, f'XWALLET_QUOTA:{kind}:{count}:{limit}')
 
 # Backward-compatible migration: add stable public six-digit account IDs without
 # changing the internal primary keys used by assignments and foreign keys.
@@ -2406,8 +2406,28 @@ def _is_telegram_group_chat_id(value: str) -> bool:
     """Telegram numeric group/supergroup IDs are negative; positive IDs are private users."""
     return bool(re.fullmatch(r'-\d{5,20}', str(value or '').strip()))
 
+@app.get('/api/admin/upgrade-contact')
+def get_upgrade_contact(db: Session = Depends(get_db), actor: User = Depends(admin)):
+    row = db.get(UpgradeContactConfig, 1)
+    username = (row.telegram_username or '').strip().lstrip('@') if row else ''
+    return {'telegram_username': username, 'telegram_url': f'https://t.me/{username}' if username else ''}
+
+@app.put('/api/admin/upgrade-contact')
+def save_upgrade_contact(data: dict, db: Session = Depends(get_db), actor: User = Depends(superadmin)):
+    username = str(data.get('telegram_username') or '').strip().lstrip('@')
+    if username and not re.fullmatch(r'[A-Za-z0-9_]{5,32}', username):
+        raise HTTPException(400, 'Telegram username must be 5–32 letters, numbers, or underscores.')
+    row = db.get(UpgradeContactConfig, 1)
+    if row is None:
+        row = UpgradeContactConfig(id=1, telegram_username='')
+        db.add(row)
+    row.telegram_username = username
+    db.commit()
+    audit(db, actor, 'upgrade_contact.update', 'settings', 'upgrade_contact', username)
+    return {'telegram_username': username, 'telegram_url': f'https://t.me/{username}' if username else ''}
+
 @app.get('/api/admin/alerts/offline-config')
-def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User = Depends(superadmin)):
+def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User = Depends(admin)):
     row = db.get(EmployeeAlertConfig, 1)
     configured_ids = []
     if row:
@@ -2421,7 +2441,7 @@ def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User
             'bot_token_configured': bool(row and row.bot_token_ciphertext)}
 
 @app.put('/api/admin/alerts/offline-config')
-def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session = Depends(get_db), actor: User = Depends(superadmin)):
+def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session = Depends(get_db), actor: User = Depends(admin)):
     chat_ids = list(dict.fromkeys(str(v).strip() for v in data.chat_ids if str(v).strip()))
     if any(not _is_telegram_group_chat_id(value) for value in chat_ids):
         raise HTTPException(400, '离线通知只接受 Telegram 群组 Chat ID（负数）；员工个人 Telegram ID 请配置在右侧“员工 Telegram User ID 对照表”。')
@@ -2444,7 +2464,7 @@ def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session 
     return {'ok': True, 'enabled': row.enabled, 'chat_ids': chat_ids, 'bot_token_configured': bool(row.bot_token_ciphertext)}
 
 @app.post('/api/admin/alerts/offline-test')
-async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User = Depends(superadmin)):
+async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User = Depends(admin)):
     """Send one diagnostic message to configured group chats only."""
     import httpx
     row = db.get(EmployeeAlertConfig, 1)
@@ -2480,13 +2500,13 @@ async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User
     return {'ok': all(item['ok'] for item in results), 'results': results}
 
 @app.get('/api/admin/attendance/config')
-def get_attendance_config(db: Session = Depends(get_db), actor: User = Depends(superadmin)):
+def get_attendance_config(db: Session = Depends(get_db), actor: User = Depends(admin)):
     cfg = db.get(AttendanceBotConfig, 1)
     identities = db.query(EmployeeTelegramIdentity, User).join(User, User.id==EmployeeTelegramIdentity.user_id).order_by(User.username).all()
     return {'enabled': bool(cfg.enabled) if cfg else False, 'bot_id': cfg.bot_id if cfg else '', 'group_chat_id': cfg.group_chat_id if cfg else '', 'bot_token_configured': bool(cfg and cfg.bot_token_ciphertext), 'employees': [{'user_id':u.id,'username':u.username,'role':u.role,'telegram_user_id':ident.telegram_user_id} for ident,u in identities]}
 
 @app.put('/api/admin/attendance/config')
-def save_attendance_config(data: AttendanceBotConfigIn, db: Session = Depends(get_db), actor: User = Depends(superadmin)):
+def save_attendance_config(data: AttendanceBotConfigIn, db: Session = Depends(get_db), actor: User = Depends(admin)):
     bot_id = (data.bot_id or '').strip()
     group_id = (data.group_chat_id or '').strip()
     token = (data.bot_token or '').strip()
