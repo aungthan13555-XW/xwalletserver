@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from .db import Base, engine, get_db, SessionLocal
-from .models import User, Team, TgAccount, Customer, Assignment, Message, Tag, AuditLog, ReadState, PresenceSession, EmployeeAlertConfig, EmployeeAlertState, InboxNotification, AttendanceBotConfig, EmployeeTelegramIdentity, EmployeeBreakState, EmployeeAttendanceEvent, AttendanceIngestReceipt, TelegramLoginChallenge, MessageUserHide, EmployeeIPRule, CustomerUserState
+from .models import User, Team, TgAccount, Customer, Assignment, Message, Tag, AuditLog, ReadState, PresenceSession, EmployeeAlertConfig, EmployeeAlertState, InboxNotification, AttendanceBotConfig, EmployeeTelegramIdentity, EmployeeBreakState, EmployeeAttendanceEvent, AttendanceIngestReceipt, TelegramLoginChallenge, MessageUserHide, EmployeeIPRule, CustomerUserState, MessageReaction
 from .security import hash_password, verify_password, create_token, decode_token, create_2fa_challenge, encrypt_session, decrypt_session
 from .config import settings
 from . import telegram_service as tg
@@ -22,6 +22,28 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
 
 Base.metadata.create_all(bind=engine)
+
+# Additive administrator quotas and Telegram-account ownership metadata.
+# Existing rows are preserved; legacy admins receive conservative default limits.
+def ensure_admin_quota_columns():
+    with engine.begin() as conn:
+        user_cols = {c['name'] for c in inspect(conn).get_columns('users')}
+        tg_cols = {c['name'] for c in inspect(conn).get_columns('telegram_accounts')}
+        for name, sql_type, default_sql in (
+            ('max_telegram_accounts', 'INTEGER', '5'),
+            ('max_employee_accounts', 'INTEGER', '5'),
+            ('max_admin_accounts', 'INTEGER', '1'),
+        ):
+            if name not in user_cols:
+                conn.exec_driver_sql(f'ALTER TABLE users ADD COLUMN {name} {sql_type} DEFAULT {default_sql}')
+        if 'created_by_user_id' not in tg_cols:
+            conn.exec_driver_sql('ALTER TABLE telegram_accounts ADD COLUMN created_by_user_id INTEGER')
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_telegram_accounts_created_by_user_id ON telegram_accounts (created_by_user_id)")
+        conn.exec_driver_sql("UPDATE users SET max_telegram_accounts=5 WHERE role='admin' AND max_telegram_accounts IS NULL")
+        conn.exec_driver_sql("UPDATE users SET max_employee_accounts=5 WHERE role='admin' AND max_employee_accounts IS NULL")
+        conn.exec_driver_sql("UPDATE users SET max_admin_accounts=1 WHERE role='admin' AND max_admin_accounts IS NULL")
+
+ensure_admin_quota_columns()
 
 # Additive compatibility repair for per-employee chat workspace state.
 # Older migration attempts may have created this table before all state columns
@@ -428,7 +450,16 @@ class LoginIn(BaseModel): username: str = Field(min_length=1, max_length=80); pa
 class TwoFactorVerifyIn(BaseModel): challenge_token: str = Field(min_length=20, max_length=4096); code: str = Field(min_length=6, max_length=8)
 class TwoFactorCodeIn(BaseModel): code: str = Field(min_length=6, max_length=8)
 class ForwardIn(BaseModel): target_customer_id: int
-class UserIn(BaseModel): username: str; password: str = Field(min_length=10); role: str = 'chatting'; team_id: int | None = None; auto_team: bool = True; permissions: list[str] = Field(default_factory=list)
+class UserIn(BaseModel):
+    username: str
+    password: str = Field(min_length=10)
+    role: str = 'chatting'
+    team_id: int | None = None
+    auto_team: bool = True
+    permissions: list[str] = Field(default_factory=list)
+    max_telegram_accounts: int | None = None
+    max_employee_accounts: int | None = None
+    max_admin_accounts: int | None = None
 class UserPermissionsIn(BaseModel): permissions: list[str] = Field(default_factory=list)
 class TeamIn(BaseModel): name: str
 class PhoneIn(BaseModel): phone: str
@@ -941,21 +972,64 @@ def admin_reset_user_2fa(uid: int, db: Session = Depends(get_db), actor: User = 
     audit(db, actor, 'user.2fa.reset', 'user', uid)
     return {'ok': True, 'totp_enabled': False, 'username': target.username}
 
+def admin_quota_usage(db: Session, actor: User):
+    employee_ids = [row[0] for row in db.query(User.id).filter(
+        User.created_by_user_id == actor.id,
+        User.role.notin_(['admin', 'superadmin'])
+    ).all()]
+    account_filter = [TgAccount.created_by_user_id == actor.id]
+    if employee_ids:
+        account_filter.append(TgAccount.assigned_user_id.in_(employee_ids))
+    telegram_count = db.query(func.count(func.distinct(TgAccount.id))).filter(
+        TgAccount.status != 'deleted', or_(*account_filter)
+    ).scalar() or 0
+    employee_count = db.query(func.count(User.id)).filter(
+        User.created_by_user_id == actor.id,
+        User.role.notin_(['admin', 'superadmin'])
+    ).scalar() or 0
+    admin_count = db.query(func.count(User.id)).filter(
+        User.created_by_user_id == actor.id, User.role == 'admin'
+    ).scalar() or 0
+    return {'telegram_accounts': telegram_count, 'employees': employee_count, 'admins': admin_count}
+
+def enforce_admin_quota(db: Session, actor: User, kind: str):
+    if actor.role == 'superadmin':
+        return
+    usage = admin_quota_usage(db, actor)
+    if kind == 'telegram':
+        limit_value = actor.max_telegram_accounts if actor.max_telegram_accounts is not None else 5
+        used = usage['telegram_accounts']
+        label = 'Telegram personal accounts'
+    elif kind == 'employee':
+        limit_value = actor.max_employee_accounts if actor.max_employee_accounts is not None else 5
+        used = usage['employees']
+        label = 'employee accounts'
+    else:
+        limit_value = actor.max_admin_accounts if actor.max_admin_accounts is not None else 1
+        used = usage['admins']
+        label = 'administrator accounts'
+    if int(limit_value) > 0 and used >= int(limit_value):
+        raise HTTPException(403, f'Administrator quota reached: {used}/{limit_value} {label}. Ask the Super Admin to increase your limit.')
+
 @app.get('/api/admin/users')
 def list_users(db: Session = Depends(get_db), actor: User = Depends(admin)):
     require_any_permission(actor, 'users.create_employee','users.create_admin','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa','customers.assign')
     query = db.query(User)
     if actor.role != 'superadmin':
         query = query.filter(User.role != 'superadmin')
-    return [{'id':u.id,'public_id':u.public_id,'username':(u.username[len(f'deleted_{u.id}_'):] if u.username.startswith(f'deleted_{u.id}_') else u.username),'deleted':u.username.startswith(f'deleted_{u.id}_'),'role':u.role,'team_id':u.team_id,'active':u.active,'totp_enabled':u.totp_enabled,'created_at':u.created_at.isoformat(),'last_seen':u.last_seen.isoformat() if u.last_seen else None,'created_by_user_id':u.created_by_user_id,'permissions':user_permissions(u)} for u in query.order_by(User.id).all()]
+    return [{'id':u.id,'public_id':u.public_id,'username':(u.username[len(f'deleted_{u.id}_'):] if u.username.startswith(f'deleted_{u.id}_') else u.username),'deleted':u.username.startswith(f'deleted_{u.id}_'),'role':u.role,'team_id':u.team_id,'active':u.active,'totp_enabled':u.totp_enabled,'created_at':u.created_at.isoformat(),'last_seen':u.last_seen.isoformat() if u.last_seen else None,'created_by_user_id':u.created_by_user_id,'permissions':user_permissions(u),
+             'max_telegram_accounts':u.max_telegram_accounts,'max_employee_accounts':u.max_employee_accounts,
+             'max_admin_accounts':u.max_admin_accounts} for u in query.order_by(User.id).all()]
 
 @app.post('/api/admin/users')
 def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), actor: User = Depends(admin)):
     username = data.username.strip()
     if data.role == 'admin':
         require_permission(actor, 'users.create_admin')
+        enforce_admin_quota(db, actor, 'admin')
     else:
         require_permission(actor, 'users.create_employee')
+        enforce_admin_quota(db, actor, 'employee')
     if not username or len(username) > 80:
         raise HTTPException(400, 'Username must contain 1 to 80 characters')
     invalid_permissions=sorted(set(data.permissions)-ADMIN_PERMISSION_KEYS)
@@ -967,6 +1041,19 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
             raise HTTPException(403, 'You cannot grant permissions you do not have: ' + ', '.join(not_delegable))
     if data.role not in ('admin', 'employee', 'chatting', 'finding', 'online_service'):
         raise HTTPException(400, 'Role must be Administrator, Chatting, Finding, or Online Service')
+    if data.role == 'admin':
+        if actor.role == 'superadmin':
+            if data.max_telegram_accounts not in (5, 10, 15, 20, 30, 50):
+                raise HTTPException(400, 'Choose a valid Telegram account quota.')
+            if data.max_employee_accounts not in (5, 20, 50):
+                raise HTTPException(400, 'Choose a valid employee account quota.')
+            if data.max_admin_accounts not in (1, 5, 0):
+                raise HTTPException(400, 'Choose a valid administrator account quota.')
+        else:
+            # Delegated admins may create a child admin only at the minimum tier.
+            data.max_telegram_accounts = 5
+            data.max_employee_accounts = 5
+            data.max_admin_accounts = 1
     if len(data.password) < 10:
         raise HTTPException(400, 'Password must be at least 10 characters')
     if len(data.password.encode('utf-8')) > 72:
@@ -988,6 +1075,9 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
         u = User(username=username, public_id=make_public_user_id(db),
                  password_hash=hash_password(data.password), role=data.role,
                  team_id=resolved_team_id, created_by_user_id=actor.id, active=True,
+                 max_telegram_accounts=(data.max_telegram_accounts if data.role == 'admin' else 5),
+                 max_employee_accounts=(data.max_employee_accounts if data.role == 'admin' else 5),
+                 max_admin_accounts=(data.max_admin_accounts if data.role == 'admin' else 1),
                  permissions=json.dumps(sorted({p for p in data.permissions if p in ADMIN_PERMISSION_KEYS}) if data.role == 'admin' else []))
         db.add(u)
         db.flush()
@@ -1007,7 +1097,9 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
     login_path = login_prefix + quote(u.username, safe='')
     login_url = base_url + login_path
     return {'id': u.id, 'public_id': u.public_id, 'username': u.username,
-            'role': u.role, 'permissions': user_permissions(u), 'login_url': login_url, 'needs_custom_domain': False}
+            'role': u.role, 'permissions': user_permissions(u), 'login_url': login_url, 'needs_custom_domain': False,
+            'max_telegram_accounts': u.max_telegram_accounts, 'max_employee_accounts': u.max_employee_accounts,
+            'max_admin_accounts': u.max_admin_accounts}
 
 @app.patch('/api/admin/users/{uid}')
 def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Depends(admin)):
@@ -1095,13 +1187,15 @@ def set_user_team(uid: int, data: dict, db: Session = Depends(get_db), actor: Us
     return {'ok': True, 'team_id': user.team_id}
 
 @app.post('/api/admin/telegram/begin')
-async def telegram_begin(data:PhoneIn, actor:User=Depends(admin)):
+async def telegram_begin(data:PhoneIn, db:Session=Depends(get_db), actor:User=Depends(admin)):
     require_permission(actor, 'telegram.connect')
+    enforce_admin_quota(db, actor, 'telegram')
+    db.close()
     endpoint_trace = uuid.uuid4().hex[:12]
     # Never log the full phone number, code, phone_code_hash, API hash or session.
     print(f'telegram begin endpoint reached [{endpoint_trace}] actor_id={actor.id}')
     try:
-        result = await tg.begin_login(data.phone)
+        result = await tg.begin_login(data.phone, created_by_user_id=actor.id)
         result['endpoint_trace_id'] = endpoint_trace
         print(
             f"telegram begin endpoint completed [{endpoint_trace}] "
@@ -1117,6 +1211,7 @@ async def telegram_begin(data:PhoneIn, actor:User=Depends(admin)):
 @app.post('/api/admin/telegram/complete')
 async def telegram_complete(data:CodeIn, db:Session=Depends(get_db), actor:User=Depends(admin)):
     require_permission(actor, 'telegram.connect')
+    enforce_admin_quota(db, actor, 'telegram')
     actor_id = actor.id
     db.close()  # Telegram code/2FA RPCs must not hold a PostgreSQL connection.
     try:
@@ -1897,9 +1992,21 @@ async def messages(cid:int, limit:int=200, before:int|None=None, after:int|None=
             rows=q.order_by(desc(Message.id)).limit(min(max(limit,1),500)).all()[::-1]
         else:
             rows=q.order_by(desc(Message.id)).limit(min(max(limit,1),500)).all()[::-1]
+        reaction_rows = read_db.query(MessageReaction).filter(
+            MessageReaction.message_id.in_([m.id for m in rows])
+        ).all() if rows else []
+    reaction_map = {}
+    for reaction in reaction_rows:
+        item = reaction_map.setdefault(reaction.message_id, {})
+        entry = item.setdefault(reaction.reaction_key, {'count': 0, 'mine': False})
+        entry['count'] += 1
+        if reaction.user_id == user.id:
+            entry['mine'] = True
     # Never serialize Telegram IDs, peer IDs, usernames, phone numbers or access hashes to employees.
     return [{
         'id':m.id,
+        'reactions': [{'key': key, 'count': value['count'], 'mine': value['mine']}
+                      for key, value in reaction_map.get(m.id, {}).items()],
         'can_delete':m.direction == 'out',
         'source_account_id': c.account_id if c.is_saved_messages else None,
         'direction':m.direction,
@@ -2167,25 +2274,31 @@ async def upload_customer_media(cid:int, file:UploadFile=File(...), caption:str=
 
 
 @app.post('/api/messages/{mid}/reaction')
-async def react_to_chat_message(mid:int, data:dict, db:Session=Depends(get_db), user:User=Depends(current_user)):
+def react_to_chat_message(mid:int, data:dict, db:Session=Depends(get_db), user:User=Depends(current_user)):
     msg=db.get(Message,mid)
     if not msg or not can_access(db,user,msg.customer_id):
         raise HTTPException(404,'Message not found')
-    emoji=str(data.get('emoji') or '').strip()
-    if not emoji or len(emoji)>16:
-        raise HTTPException(400,'Choose one valid emoji reaction.')
-    customer=db.get(Customer,msg.customer_id)
-    if not customer or not msg.telegram_message_id or not str(msg.telegram_message_id).isdigit():
-        raise HTTPException(409,'Telegram message reference is unavailable.')
-    account_id, peer_id, telegram_message_id = customer.account_id, customer.telegram_peer_id, int(msg.telegram_message_id)
-    db.close()
-    try:
-        await tg.send_reaction(account_id, peer_id, telegram_message_id, emoji)
-    except Exception as exc:
-        raise HTTPException(502,'Telegram reaction failed: '+str(exc)[:220])
-    return {'ok':True,'emoji':emoji}
-
-
+    reaction_key=str(data.get('key') or '').strip().lower()
+    allowed_reactions={'like','love','laugh','wow','sad','fire'}
+    if reaction_key not in allowed_reactions:
+        raise HTTPException(400,'Choose a supported reaction.')
+    existing=db.query(MessageReaction).filter_by(
+        message_id=mid, user_id=user.id, reaction_key=reaction_key
+    ).first()
+    if existing:
+        db.delete(existing)
+        active=False
+    else:
+        db.add(MessageReaction(message_id=mid,user_id=user.id,reaction_key=reaction_key))
+        active=True
+    db.commit()
+    rows=db.query(MessageReaction).filter_by(message_id=mid).all()
+    summary={}
+    for row in rows:
+        item=summary.setdefault(row.reaction_key,{'key':row.reaction_key,'count':0,'mine':False})
+        item['count']+=1
+        if row.user_id==user.id:item['mine']=True
+    return {'ok':True,'active':active,'reactions':list(summary.values())}
 @app.post('/api/messages/{mid}/forward')
 async def forward_chat_message(mid:int, data:ForwardIn, db:Session=Depends(get_db), user:User=Depends(current_user)):
     source_msg=db.get(Message,mid)

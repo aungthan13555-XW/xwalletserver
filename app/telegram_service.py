@@ -264,7 +264,7 @@ def _telegram_code_route(sent) -> dict:
     }
 
 
-async def begin_login(phone: str):
+async def begin_login(phone: str, created_by_user_id: int | None = None):
     """Start a real Telegram MTProto login and retain the exact client for sign_in.
 
     Telegram's sendCode RPC is authoritative. Once it returns a phone_code_hash,
@@ -306,6 +306,7 @@ async def begin_login(phone: str):
             'client': client, 'phone': phone, 'phone_code_hash': code_hash,
             'stage': 'code', 'request_id': request_id,
             'created_at': datetime.now(timezone.utc), 'delivery_type': route['delivery_type'],
+            'created_by_user_id': created_by_user_id,
         }
         keep_connected = True
 
@@ -334,6 +335,7 @@ async def begin_login(phone: str):
                     delivery_label=route['delivery_label'],
                     next_delivery_type=route.get('next_delivery_type') or '',
                     next_delivery_timeout=route.get('next_delivery_timeout'),
+                    created_by_user_id=created_by_user_id,
                     expires_at=now + timedelta(minutes=10),
                 )
                 db.add(challenge)
@@ -396,6 +398,7 @@ async def _get_pending_login(code_hash: str):
         request_id = row.request_id or 'restored'
         stage = row.stage or 'code'
         delivery_type = row.delivery_type or 'unknown'
+        created_by_user_id = row.created_by_user_id
     finally:
         db.close()
 
@@ -407,6 +410,7 @@ async def _get_pending_login(code_hash: str):
         'client': client, 'phone': phone, 'phone_code_hash': code_hash,
         'stage': stage, 'request_id': request_id,
         'created_at': datetime.now(timezone.utc), 'delivery_type': delivery_type,
+        'created_by_user_id': created_by_user_id,
     }
     _pending[code_hash] = item
     print(f'telegram auth [{request_id}] pending challenge restored from encrypted database')
@@ -490,7 +494,8 @@ async def finish_login(code_hash: str, code: str = '', password: str | None = No
             label=(me.first_name or 'Telegram') + (f' {me.last_name}' if me.last_name else ''),
             phone_masked=mask_phone(item['phone']),
             session_ciphertext=encrypt_session(session),
-            status='connected'
+            status='connected',
+            created_by_user_id=item.get('created_by_user_id')
         )
         db.add(account)
         db.commit()

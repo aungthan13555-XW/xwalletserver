@@ -18,6 +18,9 @@ class User(Base):
     created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     permissions: Mapped[str] = mapped_column(Text, default='[]')
+    max_telegram_accounts: Mapped[int | None] = mapped_column(Integer, nullable=True, default=5)
+    max_employee_accounts: Mapped[int | None] = mapped_column(Integer, nullable=True, default=5)
+    max_admin_accounts: Mapped[int | None] = mapped_column(Integer, nullable=True, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -35,6 +38,7 @@ class TgAccount(Base):
     session_ciphertext: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(30), default='connected')
     assigned_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 class TelegramLoginChallenge(Base):
@@ -102,6 +106,16 @@ class Message(Base):
     sender_label: Mapped[str] = mapped_column(String(120), default='Customer')
     read_by_recipient: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     __table_args__ = (UniqueConstraint('customer_id','telegram_message_id', name='uq_message_tg'),)
+
+class MessageReaction(Base):
+    __tablename__ = 'message_reactions'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey('messages.id'), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'), index=True)
+    reaction_key: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint('message_id', 'user_id', 'reaction_key', name='uq_message_reaction_user'),)
+
 
 class MessageUserHide(Base):
     __tablename__ = 'message_user_hides'
