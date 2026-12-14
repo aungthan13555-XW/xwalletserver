@@ -879,7 +879,7 @@ def safe_customer(c: Customer, user: User | None = None):
         label = c.real_name or ('@'+c.real_username)
     return {'id':c.id,'alias':label,'created_at':utc_iso(c.created_at)}
 
-def redact(text: str, *, hide_telegram_usernames: bool = True):
+def redact(text: str, *, hide_telegram_usernames: bool = False):
     # Employee privacy filter. Saved Messages may expose Telegram usernames as requested,
     # but phone numbers remain redacted in every employee-visible conversation.
     if hide_telegram_usernames:
@@ -1198,18 +1198,37 @@ def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Dep
     db.commit(); audit(db,actor,'user.active','user',uid,str(active)); return {'ok':True,'active':u.active}
 
 @app.put('/api/admin/users/{uid}/permissions')
-def update_user_permissions(uid:int, data:UserPermissionsIn, db:Session=Depends(get_db), actor:User=Depends(superadmin)):
+def update_user_permissions(uid:int, data:UserPermissionsIn, db:Session=Depends(get_db), actor:User=Depends(admin)):
     target=db.get(User,uid)
     if not target: raise HTTPException(404,'User not found')
     if target.role != 'admin': raise HTTPException(400,'Permissions can only be assigned to administrator accounts')
+    if actor.role != 'superadmin':
+        require_permission(actor, 'users.create_admin')
+        if target.created_by_user_id != actor.id:
+            raise HTTPException(403,'You can only manage administrator accounts you created')
+        if data.admin_plan_tier is not None or data.admin_validity is not None or data.admin_expires_at is not None:
+            raise HTTPException(403,'Only the super administrator can change administrator plan and expiry')
     invalid=sorted(set(data.permissions)-ADMIN_PERMISSION_KEYS)
     if invalid: raise HTTPException(400,'Unknown permissions: '+', '.join(invalid))
+    if actor.role != 'superadmin':
+        not_delegable=sorted(set(data.permissions)-set(user_permissions(actor)))
+        if not_delegable:
+            raise HTTPException(403,'You cannot grant permissions you do not have: '+', '.join(not_delegable))
     target.permissions=json.dumps(sorted(set(data.permissions)))
     if data.admin_plan_tier is not None:
         tier = str(data.admin_plan_tier).upper().strip()
         if tier not in ('STARTER', 'PROFESSIONAL', 'ENTERPRISE'):
             raise HTTPException(400, '请选择有效的管理员套餐等级。')
         target.plan_tier = tier
+        # Keep the account's enforceable quotas in sync with the selected plan.
+        # These limits are read by _enforce_admin_quota when this administrator
+        # creates subordinate administrators or employees.
+        plan_limits = {
+            'STARTER': (5, 5, 1),
+            'PROFESSIONAL': (20, 20, 5),
+            'ENTERPRISE': (50, 50, 0),
+        }
+        target.telegram_account_limit, target.employee_account_limit, target.admin_account_limit = plan_limits[tier]
     if data.admin_validity is not None or data.admin_expires_at is not None:
         target.expires_at = _admin_expiry_from_input(data.admin_validity or '1m', data.admin_expires_at)
         # Renewal changes the deadline but does not silently restore a locked/disabled account.
