@@ -816,6 +816,19 @@ def superadmin(user: User = Depends(current_user)):
     if user.role != 'superadmin': raise HTTPException(403, 'Super administrator only')
     return user
 
+def ensure_can_manage_user(actor: User, target: User):
+    if target.role == 'superadmin' or target.id == actor.id:
+        raise HTTPException(403, 'You cannot manage this account')
+    if actor.role != 'superadmin' and target.role == 'admin' and target.created_by_user_id != actor.id:
+        raise HTTPException(403, 'You can only manage administrator accounts you created')
+
+def require_user_target_permission(actor: User, target: User, permission: str):
+    # An administrator may fully manage the subordinate administrator account
+    # they created; all other targets remain governed by delegated permissions.
+    if actor.role != 'superadmin' and target.role == 'admin' and target.created_by_user_id == actor.id:
+        return
+    require_permission(actor, permission)
+
 def audit(db, actor, action, typ='', target='', detail=''):
     # Auditing must never turn a successfully completed primary operation into
     # a misleading HTTP 500. Failures are logged and the business transaction
@@ -882,8 +895,7 @@ def safe_customer(c: Customer, user: User | None = None):
 def redact(text: str, *, hide_telegram_usernames: bool = False):
     # Employee privacy filter. Saved Messages may expose Telegram usernames as requested,
     # but phone numbers remain redacted in every employee-visible conversation.
-    if hide_telegram_usernames:
-        text = re.sub(r'(?<!\w)@[A-Za-z][A-Za-z0-9_]{4,}', '[TELEGRAM_USERNAME_HIDDEN]', text)
+    # Telegram @usernames are required for normal customer identification; do not redact them.
     text = re.sub(r'(?<!\w)\+?\d[\d ()-]{7,}\d', '[PHONE_NUMBER_HIDDEN]', text)
     return text
 
@@ -1002,12 +1014,11 @@ def disable_2fa(data: TwoFactorCodeIn, db: Session = Depends(get_db), user: User
 
 @app.post('/api/admin/users/{uid}/2fa/setup')
 def admin_setup_user_2fa(uid: int, db: Session = Depends(get_db), actor: User = Depends(admin)):
-    require_permission(actor, 'users.manage_2fa')
     target = db.get(User, uid)
     if not target or not target.active:
         raise HTTPException(404, 'Active user not found')
-    if target.role in ('admin', 'superadmin') and actor.role != 'superadmin':
-        raise HTTPException(403, 'Only the super administrator can manage administrator 2FA')
+    ensure_can_manage_user(actor, target)
+    require_user_target_permission(actor, target, 'users.manage_2fa')
     secret = pyotp.random_base32()
     try:
         target.totp_secret = encrypt_session(secret)
@@ -1030,12 +1041,11 @@ def admin_setup_user_2fa(uid: int, db: Session = Depends(get_db), actor: User = 
 
 @app.post('/api/admin/users/{uid}/2fa/confirm')
 def admin_confirm_user_2fa(uid: int, data: TwoFactorCodeIn, db: Session = Depends(get_db), actor: User = Depends(admin)):
-    require_permission(actor, 'users.manage_2fa')
     target = db.get(User, uid)
     if not target or not target.active or not target.totp_secret:
         raise HTTPException(404, '2FA setup was not found for this active account')
-    if target.role in ('admin', 'superadmin') and actor.role != 'superadmin':
-        raise HTTPException(403, 'Only the super administrator can manage administrator 2FA')
+    ensure_can_manage_user(actor, target)
+    require_user_target_permission(actor, target, 'users.manage_2fa')
     if not pyotp.TOTP(decrypt_session(target.totp_secret)).verify(data.code.strip(), valid_window=1):
         raise HTTPException(400, 'The 2FA code is incorrect. Scan the QR code and try again.')
     target.totp_enabled = True
@@ -1044,12 +1054,12 @@ def admin_confirm_user_2fa(uid: int, data: TwoFactorCodeIn, db: Session = Depend
     return {'ok': True, 'totp_enabled': True}
 
 @app.post('/api/admin/users/{uid}/2fa/reset')
-def admin_reset_user_2fa(uid: int, db: Session = Depends(get_db), actor: User = Depends(superadmin)):
+def admin_reset_user_2fa(uid: int, db: Session = Depends(get_db), actor: User = Depends(admin)):
     target = db.get(User, uid)
     if not target:
         raise HTTPException(404, 'User not found')
-    if target.id == actor.id:
-        raise HTTPException(400, 'Use your own 2FA settings to change your super administrator authenticator')
+    ensure_can_manage_user(actor, target)
+    require_user_target_permission(actor, target, 'users.manage_2fa')
     target.totp_secret = None
     target.totp_enabled = False
     db.commit()
@@ -1170,11 +1180,13 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
 
 @app.patch('/api/admin/users/{uid}')
 def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_permission(actor, 'users.manage_status')
     u=db.get(User,uid)
     if not u: raise HTTPException(404,'User not found')
-    if u.role == 'superadmin' or (actor.role != 'superadmin' and u.role == 'admin'):
+    require_user_target_permission(actor, u, 'users.manage_status')
+    if u.role == 'superadmin':
         raise HTTPException(403, 'You cannot change the status of this administrator account')
+    if u.role == 'admin' and actor.role != 'superadmin':
+        ensure_can_manage_user(actor, u)
     if u.id == actor.id and not active:
         raise HTTPException(400, 'You cannot disable your own account')
     if active and u.username.startswith(f'deleted_{u.id}_'):
@@ -1238,24 +1250,26 @@ def update_user_permissions(uid:int, data:UserPermissionsIn, db:Session=Depends(
 
 @app.post('/api/admin/users/{uid}/password')
 def reset_user_password(uid:int, data:dict, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_permission(actor, 'users.reset_password')
     u=db.get(User,uid)
     password=data.get('password','')
     if not u: raise HTTPException(404,'User not found')
-    if actor.role != 'superadmin' and u.role in ('admin','superadmin'):
-        raise HTTPException(403, 'You cannot reset this administrator password')
+    require_user_target_permission(actor, u, 'users.reset_password')
+    if u.role in ('admin','superadmin'):
+        ensure_can_manage_user(actor, u)
     if len(password)<10: raise HTTPException(400,'Password must be at least 10 characters')
     u.password_hash=hash_password(password); db.commit(); audit(db,actor,'user.password_reset','user',uid)
     return {'ok':True}
 
 @app.delete('/api/admin/users/{uid}')
 def delete_user(uid:int, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_permission(actor, 'users.delete')
     u=db.get(User,uid)
     if not u: raise HTTPException(404,'User not found')
+    require_user_target_permission(actor, u, 'users.delete')
     if u.id==actor.id: raise HTTPException(400,'Cannot delete yourself')
-    if u.role == 'superadmin' or (actor.role != 'superadmin' and u.role == 'admin'):
+    if u.role == 'superadmin':
         raise HTTPException(403, 'You cannot delete this administrator account')
+    if u.role == 'admin' and actor.role != 'superadmin':
+        ensure_can_manage_user(actor, u)
     if not u.username.startswith(f'deleted_{u.id}_'):
         u.username=f'deleted_{u.id}_{u.username}'
     u.active=False
@@ -1276,12 +1290,14 @@ def list_teams(db:Session=Depends(get_db), actor:User=Depends(admin)):
 
 @app.patch('/api/admin/users/{uid}/team')
 def set_user_team(uid: int, data: dict, db: Session = Depends(get_db), actor: User = Depends(admin)):
-    require_permission(actor, 'users.manage_team')
     user = db.get(User, uid)
     if not user:
         raise HTTPException(404, 'User not found')
-    if actor.role != 'superadmin' and user.role in ('admin','superadmin'):
+    require_user_target_permission(actor, user, 'users.manage_team')
+    if user.role == 'superadmin':
         raise HTTPException(403, 'You cannot change this administrator team')
+    if user.role == 'admin' and actor.role != 'superadmin':
+        ensure_can_manage_user(actor, user)
     team_id = data.get('team_id')
     if team_id is not None and not db.get(Team, int(team_id)):
         raise HTTPException(404, 'Team not found')
