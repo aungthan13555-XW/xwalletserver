@@ -359,6 +359,18 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #appmodal .modal-panel::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#607da8,#344966);border:3px solid #172235;border-radius:10px;min-height:40px}
 #appmodal .modal-panel::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#7e9dc9,#49658d)}
 @media(max-width:650px){#appmodal .plan-tier{min-height:230px}#appmodal .plan-tier-logo{height:125px;max-width:175px}}
+
+.admin-expiry-box{display:grid;gap:8px;margin:10px 0;padding:11px;border:1px solid var(--border,#34445d);border-radius:12px;background:rgba(24,36,56,.55)}
+.admin-expiry-box .expiry-preview{font-size:12px;color:var(--muted,#aab6c8);line-height:1.5}
+.plan-feature-locked{position:relative!important;overflow:hidden!important}
+.plan-feature-lock-overlay{position:absolute;inset:0;z-index:20;display:grid;place-items:center;padding:18px;text-align:center;background:rgba(9,16,29,.88);backdrop-filter:blur(3px);border:1px solid rgba(108,155,235,.4);border-radius:inherit;cursor:pointer}
+.plan-feature-lock-overlay .lock-panel{max-width:290px;padding:18px;border:1px solid var(--border,#34445d);border-radius:14px;background:linear-gradient(145deg,#1a2941,#111c2d);box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.plan-feature-lock-overlay b{display:block;margin-bottom:8px;font-size:15px;color:var(--text,#e7edf7)}
+.plan-feature-lock-overlay span{display:block;color:var(--muted,#aab6c8);font-size:12px;line-height:1.6;margin-bottom:12px}
+.plan-price{display:flex;align-items:baseline;gap:8px;justify-content:center;margin:8px 0 12px;color:#f4f7ff;font-weight:900;font-size:21px}
+.plan-price small{font-size:11px;color:var(--muted,#aab6c8);font-weight:500}
+.plan-price .old-price{font-size:12px;color:#8d9bb0;font-weight:500}
+
 </style></head><body><div id="login" class="card" style="max-width:420px;margin:8vh auto"><h1 id="loginbrand">X-WALLET CHATTING</h1><p class="muted">公司客服系统 · 独立员工登录</p><label>用户名</label><input id="username" name="xwallet_login_identity" autocomplete="off" autocapitalize="none" spellcheck="false"><label>密码</label><input id="password" name="xwallet_login_secret" type="password" autocomplete="new-password"><button id="login-button" onclick="login()">登录</button><div id="twofa-step"><label>Google Authenticator 验证码</label><input id="login-2fa-code" inputmode="numeric" autocomplete="one-time-code" placeholder="输入 6 位验证码"><button onclick="verifyLogin2FA()">验证并登录</button></div><p id="loginerr" class="muted"></p></div>
 <div id="app" class="layout hidden"><aside class="side"><h2 id="brandname">X-WALLET SERVER</h2><button id="inboxnav" onclick="show('inbox')">💬 聊天工作台</button><button id="adminnav" onclick="show('admin')">⚙ 管理后台</button><button id="logoutnav" onclick="logout()">退出登录</button><p id="who" class="muted"></p></aside><main class="main"><div class="main-top"><div class="top-actions"><button id="theme-toggle" class="tool-button secondary" onclick="toggleTheme()" title="Light / Dark">☀︎ Light / ☾ Dark</button><button id="language-toggle" class="tool-button secondary" onclick="toggleLanguage()">中文 / English</button><button id="notify-toggle" class="icon-action hidden" onclick="toggleNotifications()" title="Notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notify-count" class="notification-count hidden">0</span></button><button id="sound-toggle" class="icon-action hidden" onclick="toggleSound()" title="Sound on/off" aria-label="Sound on/off"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a5 5 0 0 1 0 6M17.5 6.5a9 9 0 0 1 0 11"/></svg></button><button id="securitybtn" class="secondary" onclick="open2FASettings()">🔐 2FA 安全设置</button><select id="top-telegram-account" class="top-account-select hidden" title="选择 Telegram 账号" onchange="changeTopTelegramAccount(this.value)"><option value="">全部 Telegram 账号</option></select><div id="userpill" class="user-pill"></div><div id="notification-pop" class="notification-pop hidden"><div class="row"><b>Notifications</b><button class="secondary" onclick="clearNotifications()">Clear</button></div><div id="notification-list" class="muted">No new customers.</div></div></div></div><section id="inbox"><h1>聊天工作台</h1><div class="row"><input id="search" placeholder="搜索客户编号 / 昵称" oninput="renderInbox()"><select id="filter" onchange="renderInbox()"><option value="all">全部</option><option value="unread">未读</option><option value="unreplied">未回</option><option value="archived">Archived</option></select><select id="inbox-employee-filter" class="hidden" style="max-width:360px" onchange="changeInboxEmployee(this.value)"><option value="">选择员工账号</option></select><select id="inbox-account-filter" class="hidden" style="max-width:360px" onchange="changeInboxAccount(this.value)"><option value="">选择已绑定的 Telegram 账号</option></select></div><div class="chatlayout"><div class="list" id="inboxlist"></div><div class="messages"><div id="chathead">选择一个客户</div><div id="messages" style="height:48vh;overflow:auto"></div><textarea id="compose" placeholder="输入消息..." rows="3"></textarea><div id="clipboard-preview"></div>
 <div class="chat-tools">
@@ -388,6 +400,15 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 <label>Telegram 个人账号绑定额度 <select id="new-telegram-limit"><option value="5">5 个</option><option value="10">10 个</option><option value="15">15 个</option><option value="20">20 个</option><option value="30">30 个</option><option value="50">50 个</option></select></label>
 <label>可创建员工账号额度 <select id="new-employee-limit"><option value="5">5 个</option><option value="20">20 个</option><option value="50">50 个</option></select></label>
 <label>可创建管理员账号额度 <select id="new-admin-limit"><option value="1">1 个</option><option value="5">5 个</option><option value="0">无限制</option></select></label>
+<div class="admin-expiry-box" id="new-admin-expiry-box">
+ <b>管理员登录有效日期</b>
+ <label>有效期限 <select id="new-admin-validity" onchange="updateAdminExpiryPreview()"><option value="10s">10 秒（测试）</option><option value="1d">1 天</option><option value="7d">7 天</option><option value="1m" selected>1 个月</option><option value="3m">3 个月</option><option value="6m">6 个月</option><option value="1y">1 年</option></select></label>
+ <label>指定到期时间（可选，填写后优先） <input id="new-admin-expires-at" type="datetime-local" onchange="updateAdminExpiryPreview()"></label>
+ <div class="expiry-preview" id="new-admin-expiry-preview">系统将按所选期限自动计算到期日期和时间。</div>
+ <b>管理员套餐等级</b>
+ <label>选择等级 <select id="new-admin-tier"><option value="STARTER">基础版 · STARTER</option><option value="PROFESSIONAL" selected>专业版 · PROFESSIONAL</option><option value="ENTERPRISE">企业版 · ENTERPRISE</option></select></label>
+ <div class="expiry-preview">基础版将锁定 IP 白名单 / 黑名单管理、员工离线通知和员工打卡管理；需要使用时会显示套餐升级中心。</div>
+</div>
 </div><select id="newteam"><option value="">不加入团队</option></select><p class="muted">Employee initial password must be at least 10 characters.</p><button onclick="createUser()">创建账号</button></div><div class="card"><h3>创建团队 / 团队管理</h3><input id="teamname" placeholder="团队名称"><button onclick="createTeam()">创建团队</button><div id="teams"><p class="muted">暂无团队</p></div><div class="card"><h3>账号与统计</h3><button class="secondary" onclick="refreshAdminData()">刷新管理数据</button><div id="employee-ip-security" style="margin-top:16px;border-top:1px solid var(--border,#334155);padding-top:14px"><h4>员工 IP 安全管理</h4><p class="muted">仅限制员工账号登录；管理员及超级管理员不受影响。添加白名单后，该员工只能从白名单 IP 登录；黑名单 IP 始终禁止登录。</p><div class="employee-ip-rule-form" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:center"><select id="ip-rule-user" style="grid-column:1/-1;min-width:0;width:100%"><option value="">选择员工账号</option></select><input id="ip-rule-address" placeholder="IPv4 / IPv6 地址" style="min-width:0;width:100%"><select id="ip-rule-type" style="min-width:0;width:100%"><option value="allow">加白 IP</option><option value="block">拉黑 IP</option></select><input id="ip-rule-note" placeholder="备注（可选）" style="grid-column:1/-1;min-width:0;width:100%"><button style="width:100%" onclick="addEmployeeIPRule()">添加规则</button><button class="secondary" style="width:100%" onclick="loadEmployeeIPRules()">刷新规则</button></div><div id="employee-ip-rule-list" class="muted" style="margin-top:10px">正在读取 IP 规则…</div></div></div></div><div class="card"><h3>连接 Telegram 个人账号</h3><label class="muted" for="new-tg-owner">绑定员工账号</label><select id="new-tg-owner"><option value="">连接后绑定到员工（可选）</option></select><input id="phone" placeholder="国际格式手机号，例如 +1... 或 +95..."><button onclick="beginTelegram()">发送验证码</button><input id="codehash" type="hidden"><input id="code" placeholder="Telegram 验证码"><input id="tgpassword" type="password" placeholder="两步验证密码（如有）"><button onclick="completeTelegram()">完成授权</button><p class="muted">验证码只在后端登录流程中使用；Session 加密保存。</p><div class="card hidden" id="upgrade-contact-card"><h3>套餐升级联系账号</h3><p class="muted">仅超级管理员可设置。额度达到上限时，管理员会看到专业升级通知，并通过此 Telegram 账号联系。</p><label>Telegram Username</label><input id="upgrade-contact-username" placeholder="例如：XWalletSupport（不需要输入 @）" maxlength="32"><div class="row"><button onclick="saveUpgradeContact(this)">保存联系账号</button><button class="secondary" onclick="loadUpgradeContact()">刷新</button></div><p class="muted" id="upgrade-contact-status">尚未设置升级联系账号</p></div></div><div class="card" id="offline-alert-card"><h3>Telegram 员工离线通知</h3><label>Telegram Bot Token</label><input id="offline-bot-token" type="password" autocomplete="off" placeholder="123456:BotToken（留空则保留已保存 Token）"><p class="muted" id="offline-bot-token-status">尚未配置 Bot Token</p><label>离线通知群组 Chat ID（仅填写群组负数 ID）</label><textarea id="offline-chat-ids" rows="3" placeholder="例如 -1001234567890；每行一个群组 ID"></textarea><p class="muted">员工私人 Telegram ID 请填写在右侧「员工 Telegram User ID 对照表」，用于识别打卡员工；这里仅填写通知接收群组。</p><p class="muted" id="offline-legacy-warning"></p><label style="display:flex;align-items:center;gap:8px"><input id="offline-alert-enabled" type="checkbox" checked> 启用离线通知</label><p class="muted">Myanmar Time：20:45–09:30 · Offline over 15 minutes · English alerts</p><div class="row"><button onclick="saveOfflineAlertConfig(this)">保存通知设置</button><button class="secondary" onclick="testOfflineAlert(this)">发送测试通知</button></div></div><div class="card" id="attendance-bot-card"><h3>Telegram 员工打卡管理</h3><label>外部 Bot A Token（仅记录，不参与轮询）</label><input id="attendance-bot-token" type="password" autocomplete="off" placeholder="Bot A 的 Token（不会由本后台启动或轮询）"><p class="muted" id="attendance-bot-token-status">尚未配置打卡 Bot</p><label>Bot ID</label><input id="attendance-bot-id" inputmode="numeric" placeholder="机器人数字 ID（可由 Token 自动识别）"><label>打卡群 Group Chat ID</label><input id="attendance-group-id" inputmode="numeric" placeholder="例如 -1001234567890"><label>员工 Telegram User ID 对照表</label><textarea id="attendance-employee-ids" rows="5" placeholder="每行一条：员工用户名,Telegram User ID&#10;例如：aung,123456789"></textarea><p class="muted">员工打卡 Bot A 由另一个 Railway 服务独立运行。本管理后台不再轮询 Telegram，也不会调用 getUpdates；请由 Bot A 将上班打卡、下班打卡、休息和回座事件推送到本系统。下班及休息期间暂停离线检测；上班及回座后恢复检测。</p><label style="display:flex;align-items:center;gap:8px"><input id="attendance-bot-enabled" type="checkbox"> 启用外部打卡事件接收</label><p class="muted">离线提醒阈值：15 分钟 · Myanmar Time：20:45–09:30</p><button onclick="saveAttendanceBotConfig(this)">保存打卡设置</button></div></div><div class="card admin-collapsible-card"><div class="row" style="align-items:center;justify-content:space-between"><h3>员工账号</h3><select id="employee-account-jump" style="max-width:360px" onchange="jumpToEmployeeAccount(this.value)"><option value="">快速查找员工账号</option></select></div><details class="admin-list-collapse" id="employee-list-collapse"><summary><span class="collapse-summary-title"><span class="collapse-chevron">›</span>员工账号列表</span><span class="collapse-summary-meta" id="employee-list-count">正在加载</span></summary><div class="collapse-list-content"><div id="users"></div></div></details></div><div class="card admin-collapsible-card"><div class="row"><h3>Telegram 连接账号</h3><span id="telegram-connected-count" class="muted">已连接成功：0 个</span><select id="telegram-account-jump" onchange="jumpTelegramAccount(this.value)"><option value="">快速选择 Telegram 账号</option></select><select id="telegram-owner-filter" onchange="filterTelegramAccountsByOwner(this.value)"><option value="">全部员工账号</option></select><select id="telegram-owner-select"><option value="">选择要绑定的员工账号</option></select><button class="secondary" onclick="bindSelectedTelegramOwner()">绑定员工</button></div><details class="admin-list-collapse" id="telegram-list-collapse"><summary><span class="collapse-summary-title"><span class="collapse-chevron">›</span>Telegram 连接账号列表</span><span class="collapse-summary-meta" id="telegram-list-count">正在加载</span></summary><div class="collapse-list-content"><div id="accounts"></div></div></details></div><div class="card"><div class="row" style="align-items:center"><h3>Telegram 客户（管理员可见真实资料）</h3><input id="customer-name-search" class="customer-filter" type="search" placeholder="搜索客户昵称 / Username" oninput="filterAdminCustomerRows(this.value)" autocomplete="off"><select id="customer-account-filter" class="customer-filter" onchange="loadAdminCustomers()"><option value="">选择 Telegram 账号</option></select><select id="customer-employee-filter" class="customer-filter" onchange="selectTelegramByEmployee(this.value)"><option value="">按员工查找 Telegram 账号</option></select><button class="secondary" onclick="syncSelectedTelegramAccount(this)">Sync selected account</button></div><details class="admin-list-collapse" id="telegram-customer-list-collapse"><summary><span class="collapse-summary-title"><span class="collapse-chevron">›</span>Telegram 客户列表</span><span class="collapse-summary-meta" id="telegram-customer-list-count">客户列表</span></summary><div class="collapse-list-content"><div class="batch-toolbar"><label style="display:flex;align-items:center;gap:8px;white-space:nowrap"><input id="select-all-customers" class="customer-select" type="checkbox" onchange="toggleAllCustomers(this.checked)"> Select all</label><select id="bulk-employee"><option value="">Select employee for bulk assignment</option></select><button onclick="bulkAssignCustomers()">Assign selected</button><button class="danger" onclick="bulkUnassignCustomers()">Unassign selected</button><span id="selected-customer-count" class="muted">0 selected</span></div><div id="customers"></div></div></details></div></section>
 </main></div>
 <div id="appmodal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -441,6 +462,18 @@ if(superadminRoute){
 
 const apiButtonPending = new WeakMap();
 let forcedLogoutShown=false;
+let adminExpiryTimer=null;
+function scheduleAdminExpiryLogout(){
+ if(adminExpiryTimer)clearTimeout(adminExpiryTimer);
+ if(me?.role!=='admin'||!me?.expires_at)return;
+ const ms=new Date(me.expires_at).getTime()-Date.now();
+ if(!Number.isFinite(ms))return;
+ adminExpiryTimer=setTimeout(async()=>{
+  if(Date.now()<new Date(me.expires_at).getTime()){scheduleAdminExpiryLogout();return;}
+  try{await api('/me');scheduleAdminExpiryLogout();}
+  catch(e){handleForcedLogout('expired');}
+ },Math.max(0,Math.min(ms,2147483000)));
+}
 function handleForcedLogout(reason){
  if(forcedLogoutShown)return;
  forcedLogoutShown=true;
@@ -450,7 +483,7 @@ function handleForcedLogout(reason){
  if(heartbeatTimer)clearInterval(heartbeatTimer);
  const message=reason==='other-device'
   ? 'Your account is now signed in on another device. This session has been signed out.'
-  : 'Your account is currently disabled. Please contact your administrator.';
+  : (reason==='expired'?'管理员账号有效期已结束，系统已强制退出。请联系超级管理员恢复账号。':'Your account is currently disabled. Please contact your administrator.');
  showModal('Session ended',message,true);
  $('modal-confirm').textContent='Return to login';
  $('modal-confirm').onclick=()=>{location.reload()};
@@ -467,6 +500,7 @@ async function refreshSessionIfNeeded(force=false){
   if(!response.ok){
    const detail=String(data.detail||'');
    if(/another device/i.test(detail))handleForcedLogout('other-device');
+   else if(/管理员账号登录有效期已结束|管理员账号登录有效期/i.test(detail))handleForcedLogout('expired');
    else if(/account disabled/i.test(detail))handleForcedLogout('disabled');
    else {token=null;localStorage.removeItem(sessionKey);localStorage.removeItem(sessionKey+':presence');location.reload();}
    throw Error(detail||'Your session has expired. Please sign in again.');
@@ -489,13 +523,17 @@ async function api(path,opts={}){
   const raw=await r.text(); let d={}; try{d=raw?JSON.parse(raw):{};}catch{d={raw};}
   if(!r.ok){
    let detail=d.detail??d.message??d.raw??r.statusText??'Unknown error';if(typeof detail!=='string')detail=JSON.stringify(detail);
+   if(r.status===403&&token&&/XWALLET_PLAN_UPGRADE:/.test(detail)){
+    showQuotaUpgradeModal('feature',0,0);
+    throw Error('当前套餐不包含此功能，请升级套餐后使用。');
+   }
    if((r.status===401||r.status===403)&&token&&/another device/i.test(detail)){
     handleForcedLogout('other-device');
     throw Error('Your account is now signed in on another device.');
    }
-   if((r.status===401||r.status===403)&&token&&/account is currently disabled|account disabled/i.test(detail)){
-    handleForcedLogout('disabled');
-    throw Error('Your account is currently disabled. Please contact your administrator.');
+   if((r.status===401||r.status===403)&&token&&/account is currently disabled|account disabled|管理员账号登录有效期已结束|管理员账号登录有效期/i.test(detail)){
+    handleForcedLogout(/管理员账号登录有效期已结束|管理员账号登录有效期/i.test(detail)?'expired':'disabled');
+    throw Error(/管理员账号登录有效期已结束|管理员账号登录有效期/i.test(detail)?'管理员账号登录有效期已结束，请联系超级管理员恢复账号。':'Your account is currently disabled. Please contact your administrator.');
    }
    if(r.status===401&&token){token='';localStorage.removeItem(sessionKey);throw Error('Your session has expired. Please sign in again.');}
    throw Error(`${method} /api${path} [HTTP ${r.status}]: ${detail}`);
@@ -519,6 +557,7 @@ async function verifyLogin2FA(){try{
  }catch(e){$('loginerr').textContent=e.message}}
 async function init(){try{
  me=await api('/me');
+ scheduleAdminExpiryLogout();
  const businessLabelInput=$('profile-business-label');
  if(businessLabelInput)businessLabelInput.disabled=!['superadmin','admin'].includes(me.role);
  if(expectedUsername && me.username.toLowerCase()!==expectedUsername.toLowerCase()) throw Error('此登录链接仅属于员工 '+expectedUsername+'，当前会话不匹配，请重新登录。');
@@ -1315,6 +1354,15 @@ async function loadTags(){let tags=await api('/customers/'+activeCustomer+'/tags
 async function saveCustomerProfile(){if(!activeCustomer)return showModal('Select a customer','Choose a customer from the chat list first.',true);try{for(const [key,id] of Object.entries(profileFields)){if(key==='Business Label'&&!['superadmin','admin'].includes(me?.role))continue;const value=$(id).value.trim();await api('/customers/'+activeCustomer+'/tags',{method:'POST',body:JSON.stringify({key,value,scope:'shared'})});}await loadTags();await renderInbox();showModal('Customer profile saved','The profile is saved as shared customer information and will be visible to authorized employees assigned to this customer.')}catch(e){showModal('Save failed',e.message,true)}}
 async function deleteTag(id){try{await api('/tags/'+id,{method:'DELETE'});await loadTags()}catch(e){showModal('Delete failed',e.message,true)}}
 function hasPermission(permission){return !!me&&(me.role==='superadmin'||(me.role==='admin'&&(permission==='stats.view'||(me.permissions||[]).includes(permission))));}
+function updateAdminExpiryPreview(){
+ const preview=$('new-admin-expiry-preview');if(!preview)return;
+ const exact=$('new-admin-expires-at')?.value;
+ let end=null;
+ if(exact){const d=new Date(exact);if(!Number.isNaN(d.getTime()))end=d;}
+ else{const now=new Date(),v=$('new-admin-validity')?.value||'1m';end=new Date(now);if(v==='10s')end=new Date(now.getTime()+10000);else if(v==='1d')end=new Date(now.getTime()+86400000);else if(v==='7d')end=new Date(now.getTime()+7*86400000);else{const months={'1m':1,'3m':3,'6m':6,'1y':12}[v]||1;const day=end.getDate();end.setDate(1);end.setMonth(end.getMonth()+months);const last=new Date(end.getFullYear(),end.getMonth()+1,0).getDate();end.setDate(Math.min(day,last));}}
+ preview.textContent=end?'预计到期时间：'+end.toLocaleString()+(exact?'（指定时间）':'（按所选期限计算）'):'请选择有效的到期时间。';
+}
+function formatAdminExpiry(value){if(!value)return '未设置';const d=new Date(value);return Number.isNaN(d.getTime())?value:d.toLocaleString();}
 function updateNewRolePermissions(){
  const box=$('new-admin-permissions');if(!box)return;
  const role=$('newrole').value;
@@ -1328,6 +1376,7 @@ function updateNewRolePermissions(){
  // Match the selected role to the team with the same name by default.
  const teamSelect=$('newteam');
  if(teamSelect){const expected={chatting:'chatting',finding:'finding',online_service:'online service',admin:'admin'}[role];const match=[...teamSelect.options].find(o=>o.value&&o.value!=='auto'&&o.value!=='none'&&o.textContent.trim().toLowerCase()===expected);teamSelect.value=match?match.value:'auto';}
+ updateAdminExpiryPreview();
 }
 async function editAdminPermissions(id,username,current){if(!me||me.role!=='superadmin')return;const keys=['users.create_employee','users.create_admin','teams.manage','telegram.connect','telegram.sync','customers.assign','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa','stats.view'];const labels=['创建员工','创建管理员','创建团队 / 团队管理','连接 Telegram 个人账号','同步 Telegram 客户','分配 / 取消分配客户','禁用 / 恢复员工账号','删除员工账号','重置员工密码','修改员工团队','管理员工 2FA','查看员工统计'];const html='<div class="permission-box">'+keys.map((k,i)=>`<label><input type="checkbox" class="edit-permission" value="${k}" ${current.includes(k)?'checked':''}>${labels[i]}</label>`).join('')+'</div>';showModal('设置管理员权限',`为 ${username} 选择允许使用的功能。未勾选的功能会在后端拒绝访问。`,false,html);$('modal-confirm').textContent='保存权限';$('modal-confirm').onclick=async()=>{const permissions=Array.from(document.querySelectorAll('.edit-permission:checked')).map(x=>x.value);try{await api('/admin/users/'+id+'/permissions',{method:'PUT',body:JSON.stringify({permissions})});showModal('权限已更新',username+' 的管理员权限已保存。');loadAdmin().catch(err=>console.warn('Admin panel refresh failed:',err))}catch(e){showModal('保存权限失败',e.message,true)}};}
 async function deleteUserAccount(id,username){showModal('确认删除员工账号',`确定删除 ${username} 吗？该操作会立即禁用账号并保留历史聊天、分配及审计记录。`,true);$('modal-confirm').textContent='确认删除';$('modal-confirm').onclick=async()=>{try{await api('/admin/users/'+id,{method:'DELETE'});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('账号已删除',username+' 已被停用，历史记录保留。')}catch(e){showModal('删除失败',e.message,true)}};}
@@ -1358,26 +1407,26 @@ function openUpgradeContact(termLabel,planLabel){
  window.open(url,'_blank','noopener,noreferrer');
 }
 const quotaPlanCatalog={
- STARTER:{telegram:5,employees:5,admins:1,tagline:'适合小型团队 · 基础管理权限'},
- PROFESSIONAL:{telegram:20,employees:20,admins:5,tagline:'适合成长团队 · 扩展管理权限'},
- ENTERPRISE:{telegram:50,employees:50,admins:'无限制',tagline:'适合大型团队 · 完整扩展额度'}
+ STARTER:{telegram:5,employees:5,admins:1,monthly:100,annual:1000,annualOriginal:1200,tagline:'适合小型团队 · 基础管理权限'},
+ PROFESSIONAL:{telegram:20,employees:20,admins:5,monthly:200,annual:2000,annualOriginal:2400,tagline:'适合成长团队 · 扩展管理权限'},
+ ENTERPRISE:{telegram:50,employees:50,admins:'无限制',monthly:500,annual:5000,annualOriginal:6000,tagline:'适合大型团队 · 完整扩展额度'}
 };
 let selectedUpgradeTerm='monthly';
 let selectedUpgradeTier='STARTER';
 function quotaPlanMarkup(kind,count,limit){
- const usageLabel=kind==='employee'?'员工账号':(kind==='admin'?'管理员账号':'Telegram 个人账号');
+ const usageLabel=kind==='employee'?'员工账号':(kind==='admin'?'管理员账号':(kind==='feature'?'套餐功能':'Telegram 个人账号'));
  return `<div class="plan-upgrade-shell">
   <div class="plan-upgrade-brand"><span class="plan-brand-mark">X</span><div><b>X-WALLET</b><small>SUBSCRIPTION & ACCESS CENTER</small></div><span class="plan-secure">SECURE PLAN PORTAL</span></div>
-  <div class="plan-upgrade-head"><span class="plan-kicker">PLAN LIMIT NOTIFICATION</span><h2>套餐额度已达到上限</h2><p>当前${usageLabel}额度已使用完毕（${count}/${limit}）。选择适合团队规模的套餐，升级后获得对应账号与管理权限。</p></div>
+  <div class="plan-upgrade-head"><span class="plan-kicker">PLAN LIMIT NOTIFICATION</span><h2>套餐额度已达到上限</h2><p>${kind==='feature'?'当前账号套餐不包含此项管理权限。请选择适合团队规模的套餐，升级后即可启用对应功能。':`当前${usageLabel}额度已使用完毕（${count}/${limit}）。选择适合团队规模的套餐，升级后获得对应账号与管理权限。`}</p></div>
   <div class="plan-term-tabs" role="tablist">
    <button type="button" class="plan-term active" data-term="monthly" onclick="selectUpgradeTerm('monthly')"><b>月租套餐</b><small>按月订阅</small></button>
    <button type="button" class="plan-term" data-term="annual" onclick="selectUpgradeTerm('annual')"><b>年租套餐</b><small>支付 10 个月 · 使用 12 个月</small><em>赠送 2 个月</em></button>
    <button type="button" class="plan-term" data-term="lifetime" onclick="selectUpgradeTerm('lifetime')"><b>永久使用权</b><small>一次性买断</small></button>
   </div>
   <div id="plan-monthly-panel" class="plan-tier-grid">
-   ${Object.entries(quotaPlanCatalog).map(([key,p])=>`<button type="button" class="plan-tier ${key==='STARTER'?'selected':''}" data-tier="${key}" onclick="selectUpgradeTier('${key}')"><img class="plan-tier-logo" src="/static/assets/plan-${key.toLowerCase()}.png" alt="${key} plan logo"><span class="plan-tier-desc">${p.tagline}</span><span class="plan-tier-divider"></span><span class="plan-tier-quota"><b>${p.telegram}</b><small>Telegram 账号</small></span><span class="plan-tier-quota"><b>${p.employees}</b><small>员工账号</small></span><span class="plan-tier-quota"><b>${p.admins}</b><small>管理员账号</small></span><span class="plan-tier-choose">选择此套餐 →</span></button>`).join('')}
+   ${Object.entries(quotaPlanCatalog).map(([key,p])=>`<button type="button" class="plan-tier ${key==='STARTER'?'selected':''}" data-tier="${key}" onclick="selectUpgradeTier('${key}')"><img class="plan-tier-logo" src="/static/assets/plan-${key.toLowerCase()}.png" alt="${key} plan logo"><span class="plan-tier-desc">${p.tagline}</span><span class="plan-tier-divider"></span><span class="plan-tier-quota"><b>${p.telegram}</b><small>Telegram 账号</small></span><span class="plan-tier-quota"><b>${p.employees}</b><small>员工账号</small></span><span class="plan-tier-quota"><b>${p.admins}</b><small>管理员账号</small></span><span class="plan-price">$${p.monthly.toLocaleString('en-US')}<small>/ 月</small></span><span class="plan-tier-choose">选择此套餐 →</span></button>`).join('')}
   </div>
-  <div class="plan-monthly-cta"><div class="plan-monthly-summary"><b id="monthly-tier-title">STARTER 套餐</b><span id="monthly-tier-detail">Telegram 5 个 · 员工 5 个 · 管理员 1 个</span><br><span>价格及开通方式由超级管理员确认。</span></div><button type="button" onclick="requestUpgradeContact('monthly')">咨询并申请月租套餐 →</button></div>
+  <div class="plan-monthly-cta"><div class="plan-monthly-summary"><b id="monthly-tier-title">STARTER 套餐</b><span id="monthly-tier-detail">Telegram 5 个 · 员工 5 个 · 管理员 1 个</span><br><span id="monthly-tier-price">$100 USD / month · 按月订阅</span></div><button type="button" onclick="requestUpgradeContact('monthly')">咨询并申请月租套餐 →</button></div>
   <div id="plan-annual-panel" class="plan-annual-panel hidden"><div class="annual-save">ANNUAL PLAN · SAVE 2 MONTHS</div><h3>年租套餐 · 使用 12 个月</h3><p>年租费用按对应月租套餐的 10 个月计算，即支付 10 个月费用，享受完整 12 个月使用期限。</p><div class="annual-tier-row">${Object.keys(quotaPlanCatalog).map(key=>`<button type="button" class="annual-tier ${key==='STARTER'?'selected':''}" data-tier="${key}" onclick="selectUpgradeTier('${key}')">${key}</button>`).join('')}</div><div id="annual-tier-detail" class="annual-tier-detail"></div><button type="button" class="plan-primary" onclick="requestUpgradeContact('annual')">联系超级管理员办理年租套餐 <span>→</span></button></div>
   <div id="plan-lifetime-panel" class="plan-lifetime-panel hidden"><div class="lifetime-icon">♛</div><h3>永久使用权买断</h3><p>永久使用权属于单独授权方案，需要由 X-WALLET 超级管理员核实需求并办理。</p><button type="button" class="plan-primary" onclick="requestUpgradeContact('lifetime')">联系超级管理员购买永久套餐 <span>→</span></button></div>
   <div class="plan-upgrade-foot"><span>SECURE ACCOUNT & QUOTA MANAGEMENT</span><span>套餐额度由 X-WALLET 超级管理员统一配置</span></div>
@@ -1386,9 +1435,10 @@ function quotaPlanMarkup(kind,count,limit){
 function updateUpgradeTierDetails(){
  const p=quotaPlanCatalog[selectedUpgradeTier]||quotaPlanCatalog.STARTER;
  const text=`${selectedUpgradeTier} · Telegram 个人账号 ${p.telegram} 个 · 员工账号 ${p.employees} 个 · 管理员账号 ${p.admins} 个`;
- const detail=$('annual-tier-detail');if(detail)detail.textContent=text;
+ const detail=$('annual-tier-detail');if(detail)detail.innerHTML=`<div class="plan-price"><span class="old-price"><s>$${p.annualOriginal.toLocaleString('en-US')}</s></span> $${p.annual.toLocaleString('en-US')} <small>USD / 12 months</small></div><div class="muted">原价 $${p.annualOriginal.toLocaleString('en-US')} · 优惠价 $${p.annual.toLocaleString('en-US')} · 节省 $${(p.annualOriginal-p.annual).toLocaleString('en-US')} · 赠送 2 个月</div><div class="muted">${text}</div>`;
  const monthlyTitle=$('monthly-tier-title');if(monthlyTitle)monthlyTitle.textContent=selectedUpgradeTier+' 套餐';
  const monthlyDetail=$('monthly-tier-detail');if(monthlyDetail)monthlyDetail.textContent=`Telegram ${p.telegram} 个 · 员工 ${p.employees} 个 · 管理员 ${p.admins} 个`;
+ const monthlyPrice=$('monthly-tier-price');if(monthlyPrice)monthlyPrice.textContent=`$${p.monthly.toLocaleString('en-US')} USD / month · 月租套餐`;
 }
 function selectUpgradeTerm(term){
  selectedUpgradeTerm=term;
@@ -1408,12 +1458,13 @@ function requestUpgradeContact(term){
  if(selectedTerm==='lifetime'){openUpgradeContact('永久使用权买断','永久套餐');return;}
  const p=quotaPlanCatalog[selectedUpgradeTier]||quotaPlanCatalog.STARTER;
  const termLabel=selectedTerm==='annual'?'年租套餐（支付 10 个月费用，使用 12 个月）':'月租套餐';
- openUpgradeContact(termLabel,`${selectedUpgradeTier}：Telegram ${p.telegram} 个 / 员工 ${p.employees} 个 / 管理员 ${p.admins} 个`);
+ const priceLabel=selectedTerm==='annual'?`USD $${p.annual.toLocaleString('en-US')}（原价 $${p.annualOriginal.toLocaleString('en-US')}，节省 $${(p.annualOriginal-p.annual).toLocaleString('en-US')}）`:`USD $${p.monthly.toLocaleString('en-US')} / 月`;
+ openUpgradeContact(termLabel,`${selectedUpgradeTier}：${priceLabel}；Telegram ${p.telegram} 个 / 员工 ${p.employees} 个 / 管理员 ${p.admins} 个`);
 }
 function showQuotaUpgradeModal(kind,count,limit){
  const isEmployee=kind==='employee';
- const title=isEmployee?'员工账号额度已用完':'管理员账号额度已用完';
- const description=isEmployee?`当前员工账号额度已全部使用（${count}/${limit}）。`:`当前管理员账号额度已全部使用（${count}/${limit}）。`;
+ const title=kind==='feature'?'当前套餐功能受限':(isEmployee?'员工账号额度已用完':'管理员账号额度已用完');
+ const description=kind==='feature'?'STARTER 基础版不包含 IP 安全管理、员工离线通知及员工打卡管理。请选择 PROFESSIONAL 或 ENTERPRISE 以启用这些功能。':(isEmployee?`当前员工账号额度已全部使用（${count}/${limit}）。`:`当前管理员账号额度已全部使用（${count}/${limit}）。`);
  const extra=quotaPlanMarkup(kind,count,limit);
  showModal('X-WALLET 套餐升级中心',description,true,extra);
  $('modal-mark').classList.add('quota-mark-hidden');
@@ -1429,11 +1480,14 @@ async function createUser(){
   const telegram_account_limit=role==='admin'?Number($('new-telegram-limit')?.value||5):0;
   const employee_account_limit=role==='admin'?Number($('new-employee-limit')?.value||5):0;
   const admin_account_limit=role==='admin'?Number($('new-admin-limit')?.value||1):0;
+  const admin_validity=role==='admin'&&me.role==='superadmin'?($('new-admin-validity')?.value||'1m'):null;
+  const admin_expires_at=role==='admin'&&me.role==='superadmin'&&$('new-admin-expires-at')?.value?new Date($('new-admin-expires-at').value).toISOString():null;
+  const admin_plan_tier=role==='admin'&&me.role==='superadmin'?($('new-admin-tier')?.value||'PROFESSIONAL'):null;
  if(!username)return showModal('请填写用户名','用户名不能为空。',true);
  const existing=(window.xwalletAdminUsers||[]).find(u=>!u.deleted&&String(u.username).toLowerCase()===username.toLowerCase());if(existing)return showModal('用户名已存在',`账号 ${username} 已经存在（用户名不区分大小写）。请换一个新的用户名再创建。`,true);
  if(password.length<10)return showModal('初始密码不符合要求','为了账号安全，员工初始密码必须至少 10 位。',true);
  try{
-  const d=await api('/admin/users',{method:'POST',body:JSON.stringify({username,password,role,team_id,auto_team,permissions,telegram_account_limit,employee_account_limit,admin_account_limit})});
+  const d=await api('/admin/users',{method:'POST',body:JSON.stringify({username,password,role,team_id,auto_team,permissions,telegram_account_limit,employee_account_limit,admin_account_limit,admin_validity,admin_expires_at,admin_plan_tier})});
   $('newuser').value='';$('newpass').value='';
   showModal('账号创建成功',`${roleLabel(d.role)} account ${d.username} created.`,false,
    `<div class="modal-linkrow"><input id="created-login-url" readonly value="${esc(d.login_url)}"><button onclick="copyCreatedLink()">Copy link</button></div><div class="modal-note">The link pre-fills the username only. The employee must still enter their password. To use a branded domain, set APP_BASE_URL to your own domain in the hosting variables.</div>`);
@@ -1544,12 +1598,25 @@ function selectTelegramByEmployee(userId){
  if(selector){selector.value=String(matches[0].id);if(selector.value!==String(matches[0].id)){showModal('账号列表尚未刷新','请刷新管理数据后再选择该员工。',true);return;}}
  loadAdminCustomers();
 }
+function applyAdminPlanFeatureLocks(){
+ const starter=me?.role==='admin'&&(me?.plan_tier||'PROFESSIONAL').toUpperCase()==='STARTER';
+ [['offline-alert-card','员工离线通知'],['attendance-bot-card','员工打卡管理']].forEach(([id,label])=>{
+  const card=$(id);if(!card)return;
+  card.classList.toggle('plan-feature-locked',starter);
+  card.querySelectorAll('input,textarea,select,button').forEach(el=>{el.disabled=starter;});
+  let overlay=card.querySelector('.plan-feature-lock-overlay');
+  if(starter&&!overlay){overlay=document.createElement('div');overlay.className='plan-feature-lock-overlay';overlay.innerHTML=`<div class="lock-panel"><b>${label} · 当前套餐未开放</b><span>STARTER 基础版不包含此功能。升级至 PROFESSIONAL 或 ENTERPRISE 后即可使用。</span><button type="button" class="plan-primary">查看升级套餐 →</button></div>`;overlay.addEventListener('click',()=>showQuotaUpgradeModal('feature',0,0));card.appendChild(overlay);}
+  if(starter&&overlay)overlay.querySelectorAll('button').forEach(btn=>btn.disabled=false);
+  if(!starter&&overlay)overlay.remove();
+ });
+}
 let adminLoadInFlight=null;
 async function loadAdmin(){
  if(adminLoadInFlight)return adminLoadInFlight;
  adminLoadInFlight=(async()=>{
  setAdminStatus('正在读取管理后台数据…');
- if(['superadmin','admin'].includes(me?.role)){ $('offline-alert-card')?.classList.remove('hidden');$('attendance-bot-card')?.classList.remove('hidden');loadOfflineAlertConfig().catch(err=>console.warn('Alert settings load failed:',err));loadAttendanceBotConfig().catch(err=>console.warn('Attendance bot settings load failed:',err));} else{$('offline-alert-card')?.classList.add('hidden');$('attendance-bot-card')?.classList.add('hidden');} if(['superadmin','admin'].includes(me?.role)){loadUpgradeContact().catch(err=>console.warn('Upgrade contact load failed:',err));} if(me?.role==='superadmin'){$('upgrade-contact-card')?.classList.remove('hidden');}else{$('upgrade-contact-card')?.classList.add('hidden');}
+ applyAdminPlanFeatureLocks();
+ if(['superadmin','admin'].includes(me?.role)){ $('offline-alert-card')?.classList.remove('hidden');$('attendance-bot-card')?.classList.remove('hidden');if(me.role==='superadmin'||(me.plan_tier||'PROFESSIONAL').toUpperCase()!=='STARTER'){loadOfflineAlertConfig().catch(err=>console.warn('Alert settings load failed:',err));loadAttendanceBotConfig().catch(err=>console.warn('Attendance bot settings load failed:',err));}} else{$('offline-alert-card')?.classList.add('hidden');$('attendance-bot-card')?.classList.add('hidden');} if(['superadmin','admin'].includes(me?.role)){loadUpgradeContact().catch(err=>console.warn('Upgrade contact load failed:',err));} if(me?.role==='superadmin'){$('upgrade-contact-card')?.classList.remove('hidden');}else{$('upgrade-contact-card')?.classList.add('hidden');}
  const specs=[['员工账号','/admin/users'],['团队列表','/admin/teams'],['Telegram 连接账号','/admin/telegram/accounts']];
  if(hasPermission('stats.view')){specs.push(['统计数据','/admin/stats'],['系统诊断','/admin/diagnostics']);}
  const settled=await Promise.allSettled(specs.map(x=>api(x[1]))); const data={}; const errors=[];
@@ -1561,14 +1628,14 @@ async function loadAdmin(){
  populateTelegramEmployeeSelectors(data['员工账号']||[],data['Telegram 连接账号']||[]);
  populateEmployeeIPUserSelector(data['员工账号']||[]);
  if(me?.role==='superadmin')loadEmployeeIPRules().catch(err=>console.warn('Employee IP rules load failed:',err));
- if(data['统计数据']){renderStaffMonitor(data['统计数据']);loadAttendanceRecords().catch(err=>console.warn('Attendance records refresh failed:',err));}
+ if(data['统计数据']){renderStaffMonitor(data['统计数据']);if(me.role==='superadmin'||(me.plan_tier||'PROFESSIONAL').toUpperCase()!=='STARTER')loadAttendanceRecords().catch(err=>console.warn('Attendance records refresh failed:',err));}
  if(data['系统诊断']){const d=data['系统诊断'];setAdminStatus(`数据库：${d.database}\nTelegram API：${d.telegram_api_configured?'已配置':'未配置'}\nSession 加密：${d.session_encryption_configured?'已配置':'未配置'}\nTelegram 账号：${d.telegram_accounts_connected}/${d.telegram_accounts_total} 已连接`,d.database==='connected');}
  if(data['团队列表']){
   const teams=data['团队列表'];
   $('teams').innerHTML=teams.map(t=>`<div class="team-row"><b>${esc(t.name)}</b><span class="muted">Team ID: ${t.id}</span></div>`).join('')||'<p class="muted">暂无团队</p>';
   $('newteam').innerHTML='<option value="auto">自动匹配团队</option><option value="none">不加入团队</option>'+teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');updateNewRolePermissions();
  }
- if(data['员工账号']){window.xwalletAdminUsers=data['员工账号'];const employeeJump=$('employee-account-jump');if(employeeJump){const previous=employeeJump.value;employeeJump.innerHTML=employeeAccountJumpOptions(data['员工账号']);if(previous)employeeJump.value=previous;}$('users').innerHTML=data['员工账号'].filter(u=>!u.deleted).map(u=>{const canManageTarget=u.role!=='superadmin'&&(me.role==='superadmin'||u.role!=='admin');return `<div class="user-line" id="user-account-${u.id}"><b>${esc(u.username)}</b> · ${roleLabel(u.role)} · ${u.active?'Active':'Disabled'} · User ID ${u.public_id||'------'} · 2FA ${u.totp_enabled?'Enabled':'Not bound'} · Team ${u.team_id??'--'}${me.role==='superadmin'&&u.role==='admin'?` · Telegram ${u.telegram_accounts_created||0}/${u.telegram_account_limit||0} · Employees ${u.employees_created||0}/${u.employee_account_limit||0} · Admins ${u.admins_created||0}/${u.admin_account_limit===0?'∞':(u.admin_account_limit||0)}`:''}<div class="user-actions">${canManageTarget&&hasPermission('users.manage_status')?`<button onclick="toggleUser(${u.id},${!u.active})">${u.active?'禁用登录':'恢复账号'}</button>`:''}${canManageTarget&&hasPermission('users.reset_password')?`<button onclick="resetUserPassword(${u.id},'${esc(u.username)}')">Reset Password</button>`:''}${canManageTarget&&hasPermission('users.manage_team')?`<button onclick="changeUserTeam(${u.id},${u.team_id??'null'})">Change Team</button>`:''}${(me.role==='superadmin'||hasPermission('users.manage_2fa'))&& !((u.role==='admin'||u.role==='superadmin')&&me.role!=='superadmin')?`<button onclick="setupUser2FA(${u.id},'${esc(u.username)}')">${u.totp_enabled?'Rebind 2FA':'Set up 2FA'}</button>`:''}${me.role==='superadmin' && u.id!==me.id ? `<button class="secondary" onclick="resetUser2FA(${u.id},'${esc(u.username)}')">Reset 2FA</button>` : ''}${me.role==='superadmin'&&u.role==='admin'?`<button onclick="editAdminPermissions(${u.id},'${esc(u.username)}',${JSON.stringify(u.permissions||[]).replace(/"/g,"'")})">设置权限</button>`:''}${canManageTarget&&hasPermission('users.delete')&&!u.deleted?`<button class="danger" onclick="deleteUserAccount(${u.id},'${esc(u.username)}')">删除账号</button>`:''}${!u.deleted?`<button onclick="showLoginLink('${esc(u.username)}','${esc(u.role)}')">Login Link</button>`:''}</div></div>`}).join('')||'<p class="muted">No employee accounts</p>';const employeeCountNode=$('employee-list-count');if(employeeCountNode)employeeCountNode.textContent=data['员工账号'].filter(u=>!u.deleted).length+' 个账号'; }
+ if(data['员工账号']){window.xwalletAdminUsers=data['员工账号'];const employeeJump=$('employee-account-jump');if(employeeJump){const previous=employeeJump.value;employeeJump.innerHTML=employeeAccountJumpOptions(data['员工账号']);if(previous)employeeJump.value=previous;}$('users').innerHTML=data['员工账号'].filter(u=>!u.deleted).map(u=>{const canManageTarget=u.role!=='superadmin'&&(me.role==='superadmin'||u.role!=='admin');return `<div class="user-line" id="user-account-${u.id}"><b>${esc(u.username)}</b> · ${roleLabel(u.role)} · ${u.active?'Active':'Disabled'} · User ID ${u.public_id||'------'} · 2FA ${u.totp_enabled?'Enabled':'Not bound'} · Team ${u.team_id??'--'}${u.role==='admin'?` · ${esc(u.plan_tier||'PROFESSIONAL')} · 到期：${esc(formatAdminExpiry(u.expires_at))}${u.expired_locked?' · 已到期锁定':''}`:''}${me.role==='superadmin'&&u.role==='admin'?` · Telegram ${u.telegram_accounts_created||0}/${u.telegram_account_limit||0} · Employees ${u.employees_created||0}/${u.employee_account_limit||0} · Admins ${u.admins_created||0}/${u.admin_account_limit===0?'∞':(u.admin_account_limit||0)}`:''}<div class="user-actions">${canManageTarget&&hasPermission('users.manage_status')?`<button onclick="toggleUser(${u.id},${!u.active})">${u.active?'禁用登录':'恢复账号'}</button>`:''}${canManageTarget&&hasPermission('users.reset_password')?`<button onclick="resetUserPassword(${u.id},'${esc(u.username)}')">Reset Password</button>`:''}${canManageTarget&&hasPermission('users.manage_team')?`<button onclick="changeUserTeam(${u.id},${u.team_id??'null'})">Change Team</button>`:''}${(me.role==='superadmin'||hasPermission('users.manage_2fa'))&& !((u.role==='admin'||u.role==='superadmin')&&me.role!=='superadmin')?`<button onclick="setupUser2FA(${u.id},'${esc(u.username)}')">${u.totp_enabled?'Rebind 2FA':'Set up 2FA'}</button>`:''}${me.role==='superadmin' && u.id!==me.id ? `<button class="secondary" onclick="resetUser2FA(${u.id},'${esc(u.username)}')">Reset 2FA</button>` : ''}${me.role==='superadmin'&&u.role==='admin'?`<button onclick="editAdminPermissions(${u.id},'${esc(u.username)}',${JSON.stringify(u.permissions||[]).replace(/"/g,"'")})">设置权限</button>`:''}${canManageTarget&&hasPermission('users.delete')&&!u.deleted?`<button class="danger" onclick="deleteUserAccount(${u.id},'${esc(u.username)}')">删除账号</button>`:''}${!u.deleted?`<button onclick="showLoginLink('${esc(u.username)}','${esc(u.role)}')">Login Link</button>`:''}</div></div>`}).join('')||'<p class="muted">No employee accounts</p>';const employeeCountNode=$('employee-list-count');if(employeeCountNode)employeeCountNode.textContent=data['员工账号'].filter(u=>!u.deleted).length+' 个账号'; }
  if(data['Telegram 连接账号']){
   const selector=$('customer-account-filter'), previous=selector.value;
   // Only current Telegram accounts are selectable here; archived history remains stored but is excluded from this customer selector.

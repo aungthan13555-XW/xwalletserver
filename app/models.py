@@ -21,6 +21,9 @@ class User(Base):
     telegram_account_limit: Mapped[int] = mapped_column(Integer, default=0)
     employee_account_limit: Mapped[int] = mapped_column(Integer, default=0)
     admin_account_limit: Mapped[int] = mapped_column(Integer, default=0)
+    plan_tier: Mapped[str] = mapped_column(String(20), default='PROFESSIONAL')
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    expired_locked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

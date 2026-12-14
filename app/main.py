@@ -196,6 +196,52 @@ def require_any_permission(actor, *permissions):
 def _quota_count(db, model, creator_id):
     return db.query(model).filter(model.created_by_user_id == creator_id).count()
 
+def _aware_utc(value):
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+def _add_calendar_months(value, months):
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    import calendar
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return value.replace(year=year, month=month, day=day)
+
+def _admin_expiry_from_input(validity, exact_value):
+    now_utc = datetime.now(timezone.utc)
+    if exact_value:
+        try:
+            parsed = datetime.fromisoformat(str(exact_value).replace('Z', '+00:00'))
+            parsed = _aware_utc(parsed)
+        except Exception:
+            raise HTTPException(400, '管理员到期时间格式无效。')
+        if parsed <= now_utc:
+            raise HTTPException(400, '管理员到期时间必须晚于当前时间。')
+        return parsed
+    durations = {'10s': timedelta(seconds=10), '1d': timedelta(days=1), '7d': timedelta(days=7)}
+    months = {'1m':1, '3m':3, '6m':6, '1y':12}
+    if validity not in (*durations.keys(), *months.keys()):
+        raise HTTPException(400, '请选择有效的管理员登录期限。')
+    return _add_calendar_months(now_utc, months[validity]) if validity in months else now_utc + durations[validity]
+
+def _expire_admin_if_due(db, user):
+    if not user or user.role != 'admin' or not user.expires_at:
+        return False
+    if _aware_utc(user.expires_at) > datetime.now(timezone.utc):
+        return False
+    user.active = False
+    user.expired_locked = True
+    for session in db.query(PresenceSession).filter_by(user_id=user.id, is_active=True).all():
+        session.is_active = False
+        session.logout_at = datetime.now(timezone.utc)
+    return True
+
+def require_plan_feature(actor, feature):
+    if actor.role == 'admin' and (actor.plan_tier or 'PROFESSIONAL').upper() == 'STARTER':
+        raise HTTPException(403, f'XWALLET_PLAN_UPGRADE:{feature}:STARTER')
+
 def _enforce_admin_quota(db, actor, kind):
     if actor.role == 'superadmin':
         return
@@ -240,6 +286,18 @@ with engine.begin() as conn:
         if quota_column not in columns:
             conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {quota_column} INTEGER NOT NULL DEFAULT 0")
             conn.exec_driver_sql(f"UPDATE users SET {quota_column} = {legacy_default} WHERE role = 'admin'")
+    # Additive administrator subscription metadata migration.
+    if engine.dialect.name == 'sqlite':
+        user_cols_now = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
+    else:
+        user_cols_now = {row[0] for row in conn.exec_driver_sql("SELECT column_name FROM information_schema.columns WHERE table_name='users'").fetchall()}
+    if 'plan_tier' not in user_cols_now:
+        conn.exec_driver_sql("ALTER TABLE users ADD COLUMN plan_tier VARCHAR(20) NOT NULL DEFAULT 'PROFESSIONAL'")
+    if 'expires_at' not in user_cols_now:
+        conn.exec_driver_sql("ALTER TABLE users ADD COLUMN expires_at TIMESTAMP WITH TIME ZONE NULL" if engine.dialect.name == 'postgresql' else "ALTER TABLE users ADD COLUMN expires_at DATETIME NULL")
+    if 'expired_locked' not in user_cols_now:
+        conn.exec_driver_sql("ALTER TABLE users ADD COLUMN expired_locked BOOLEAN NOT NULL DEFAULT FALSE")
+    conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_users_expires_at ON users (expires_at)")
     telegram_columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(telegram_accounts)").fetchall()} if engine.dialect.name == "sqlite" else {row[0] for row in conn.exec_driver_sql("SELECT column_name FROM information_schema.columns WHERE table_name='telegram_accounts'").fetchall()}
     if "created_by_user_id" not in telegram_columns:
         conn.exec_driver_sql("ALTER TABLE telegram_accounts ADD COLUMN created_by_user_id INTEGER")
@@ -469,6 +527,9 @@ class UserIn(BaseModel):
     telegram_account_limit: int = 5
     employee_account_limit: int = 5
     admin_account_limit: int = 1
+    admin_validity: str | None = None
+    admin_expires_at: str | None = None
+    admin_plan_tier: str | None = None
 class UserPermissionsIn(BaseModel): permissions: list[str] = Field(default_factory=list)
 class TeamIn(BaseModel): name: str
 class PhoneIn(BaseModel): phone: str
@@ -614,6 +675,10 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     auth_key = _auth_bucket(request, submitted_username)
     _check_auth_limit(auth_key)
     user = db.query(User).filter(func.lower(User.username) == submitted_username.lower()).first()
+    if user and _expire_admin_if_due(db, user):
+        db.commit()
+        _record_auth_failure(auth_key)
+        raise HTTPException(403, '管理员账号登录有效期已结束，账号已自动锁定。请联系超级管理员恢复账号。')
 
     # Recovery path for the environment-configured bootstrap super administrator.
     # This only works when the submitted password exactly matches Railway's
@@ -689,6 +754,9 @@ def verify_login_2fa(data: TwoFactorVerifyIn, request: Request, db: Session = De
     if not payload or payload.get('purpose') != '2fa_login':
         raise HTTPException(401, 'Two-factor login challenge expired. Please sign in again.')
     user = db.get(User, int(payload['sub']))
+    if user and _expire_admin_if_due(db, user):
+        db.commit()
+        raise HTTPException(403, '管理员账号登录有效期已结束，账号已自动锁定。请联系超级管理员恢复账号。')
     if user is not None and not user.active:
         raise HTTPException(403, 'Your account is currently disabled. Please contact your administrator.')
     if not user or not user.totp_enabled or not user.totp_secret:
@@ -719,6 +787,9 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     payload = decode_token(authorization[7:])
     if not payload or payload.get('purpose') is not None: raise HTTPException(401,'Invalid or expired session')
     user = db.get(User, int(payload['sub']))
+    if user and _expire_admin_if_due(db, user):
+        db.commit()
+        raise HTTPException(401, '管理员账号登录有效期已结束，账号已自动退出并锁定。请联系超级管理员恢复账号。')
     if not user or not user.active: raise HTTPException(401,'Account disabled')
     session_key = payload.get('sid')
     if not session_key:
@@ -815,7 +886,7 @@ def redact(text: str, *, hide_telegram_usernames: bool = True):
 @app.get('/api/me')
 def me(db: Session = Depends(get_db), user: User = Depends(current_user)):
     team = db.get(Team, user.team_id) if user.team_id else None
-    return {'id':user.id,'public_id':user.public_id,'username':user.username,'role':user.role,'team_id':user.team_id,'team_name':team.name if team else '', 'totp_enabled':user.totp_enabled,'permissions':user_permissions(user)}
+    return {'id':user.id,'public_id':user.public_id,'username':user.username,'role':user.role,'team_id':user.team_id,'team_name':team.name if team else '', 'totp_enabled':user.totp_enabled,'permissions':user_permissions(user),'plan_tier':user.plan_tier or 'PROFESSIONAL','expires_at':user.expires_at.isoformat() if user.expires_at else None,'expired_locked':bool(user.expired_locked)}
 
 @app.get('/api/login-brand/{username}')
 def login_brand(username: str, db: Session = Depends(get_db)):
@@ -987,7 +1058,7 @@ def list_users(db: Session = Depends(get_db), actor: User = Depends(admin)):
     query = db.query(User)
     if actor.role != 'superadmin':
         query = query.filter(User.role != 'superadmin')
-    return [{'id':u.id,'public_id':u.public_id,'username':(u.username[len(f'deleted_{u.id}_'):] if u.username.startswith(f'deleted_{u.id}_') else u.username),'deleted':u.username.startswith(f'deleted_{u.id}_'),'role':u.role,'team_id':u.team_id,'active':u.active,'totp_enabled':u.totp_enabled,'created_at':u.created_at.isoformat(),'last_seen':u.last_seen.isoformat() if u.last_seen else None,'created_by_user_id':u.created_by_user_id,'permissions':user_permissions(u),
+    return [{'id':u.id,'public_id':u.public_id,'username':(u.username[len(f'deleted_{u.id}_'):] if u.username.startswith(f'deleted_{u.id}_') else u.username),'deleted':u.username.startswith(f'deleted_{u.id}_'),'role':u.role,'team_id':u.team_id,'active':u.active,'totp_enabled':u.totp_enabled,'created_at':u.created_at.isoformat(),'last_seen':u.last_seen.isoformat() if u.last_seen else None,'created_by_user_id':u.created_by_user_id,'permissions':user_permissions(u),'plan_tier':u.plan_tier or 'PROFESSIONAL','expires_at':u.expires_at.isoformat() if u.expires_at else None,'expired_locked':bool(u.expired_locked),
              **({'telegram_account_limit':u.telegram_account_limit,'employee_account_limit':u.employee_account_limit,
                  'admin_account_limit':u.admin_account_limit,
                  'telegram_accounts_created':db.query(TgAccount).filter_by(created_by_user_id=u.id).count(),
@@ -1035,6 +1106,17 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
             assigned_admin_limit = int(actor.admin_account_limit or 0)
     else:
         assigned_telegram_limit = assigned_employee_limit = assigned_admin_limit = 0
+    assigned_plan_tier = 'PROFESSIONAL'
+    assigned_expires_at = None
+    if data.role == 'admin':
+        if actor.role == 'superadmin':
+            assigned_plan_tier = (data.admin_plan_tier or '').upper()
+            if assigned_plan_tier not in ('STARTER', 'PROFESSIONAL', 'ENTERPRISE'):
+                raise HTTPException(400, '请选择管理员套餐等级：基础版、专业版或企业版。')
+            assigned_expires_at = _admin_expiry_from_input(data.admin_validity, data.admin_expires_at)
+        else:
+            assigned_plan_tier = (actor.plan_tier or 'PROFESSIONAL').upper()
+            assigned_expires_at = actor.expires_at
     if len(data.password) < 10:
         raise HTTPException(400, 'Password must be at least 10 characters')
     if len(data.password.encode('utf-8')) > 72:
@@ -1059,7 +1141,8 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
                  permissions=json.dumps(sorted({p for p in data.permissions if p in ADMIN_PERMISSION_KEYS}) if data.role == 'admin' else []),
                   telegram_account_limit=assigned_telegram_limit,
                   employee_account_limit=assigned_employee_limit,
-                  admin_account_limit=assigned_admin_limit)
+                  admin_account_limit=assigned_admin_limit,
+                 plan_tier=assigned_plan_tier, expires_at=assigned_expires_at, expired_locked=False)
         db.add(u)
         db.flush()
         db.commit()
@@ -1078,7 +1161,8 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
     login_path = login_prefix + quote(u.username, safe='')
     login_url = base_url + login_path
     return {'id': u.id, 'public_id': u.public_id, 'username': u.username,
-            'role': u.role, 'permissions': user_permissions(u), 'login_url': login_url, 'needs_custom_domain': False}
+            'role': u.role, 'permissions': user_permissions(u), 'login_url': login_url, 'needs_custom_domain': False,
+            'plan_tier': u.plan_tier, 'expires_at': u.expires_at.isoformat() if u.expires_at else None}
 
 @app.patch('/api/admin/users/{uid}')
 def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Depends(admin)):
@@ -1095,6 +1179,13 @@ def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Dep
             raise HTTPException(409, 'Cannot restore original username because it is already in use')
         u.username=restored
     u.active=active
+    if active and u.role == 'admin' and u.expires_at and _aware_utc(u.expires_at) <= datetime.now(timezone.utc):
+        u.expired_locked = True
+    if active and u.role == 'admin' and u.expired_locked:
+        if actor.role != 'superadmin':
+            raise HTTPException(403, 'Only Super Admin can restore an expired administrator account.')
+        u.expired_locked = False
+        u.expires_at = None
     if not active:
         for session in db.query(PresenceSession).filter_by(user_id=u.id, is_active=True).all():
             session.is_active=False; session.logout_at=datetime.now(timezone.utc)
@@ -2437,6 +2528,7 @@ def save_upgrade_contact(data: dict, db: Session = Depends(get_db), actor: User 
 
 @app.get('/api/admin/alerts/offline-config')
 def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User = Depends(admin)):
+    require_plan_feature(actor, 'offline_alerts')
     row = db.get(EmployeeAlertConfig, 1)
     configured_ids = []
     if row:
@@ -2451,6 +2543,7 @@ def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User
 
 @app.put('/api/admin/alerts/offline-config')
 def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session = Depends(get_db), actor: User = Depends(admin)):
+    require_plan_feature(actor, 'offline_alerts')
     chat_ids = list(dict.fromkeys(str(v).strip() for v in data.chat_ids if str(v).strip()))
     if any(not _is_telegram_group_chat_id(value) for value in chat_ids):
         raise HTTPException(400, '离线通知只接受 Telegram 群组 Chat ID（负数）；员工个人 Telegram ID 请配置在右侧“员工 Telegram User ID 对照表”。')
@@ -2475,6 +2568,7 @@ def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session 
 @app.post('/api/admin/alerts/offline-test')
 async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User = Depends(admin)):
     """Send one diagnostic message to configured group chats only."""
+    require_plan_feature(actor, 'offline_alerts')
     import httpx
     row = db.get(EmployeeAlertConfig, 1)
     if not row or not row.enabled or not row.bot_token_ciphertext:
@@ -2510,12 +2604,14 @@ async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User
 
 @app.get('/api/admin/attendance/config')
 def get_attendance_config(db: Session = Depends(get_db), actor: User = Depends(admin)):
+    require_plan_feature(actor, 'attendance')
     cfg = db.get(AttendanceBotConfig, 1)
     identities = db.query(EmployeeTelegramIdentity, User).join(User, User.id==EmployeeTelegramIdentity.user_id).order_by(User.username).all()
     return {'enabled': bool(cfg.enabled) if cfg else False, 'bot_id': cfg.bot_id if cfg else '', 'group_chat_id': cfg.group_chat_id if cfg else '', 'bot_token_configured': bool(cfg and cfg.bot_token_ciphertext), 'employees': [{'user_id':u.id,'username':u.username,'role':u.role,'telegram_user_id':ident.telegram_user_id} for ident,u in identities]}
 
 @app.put('/api/admin/attendance/config')
 def save_attendance_config(data: AttendanceBotConfigIn, db: Session = Depends(get_db), actor: User = Depends(admin)):
+    require_plan_feature(actor, 'attendance')
     bot_id = (data.bot_id or '').strip()
     group_id = (data.group_chat_id or '').strip()
     token = (data.bot_token or '').strip()
@@ -2569,6 +2665,7 @@ def save_attendance_config(data: AttendanceBotConfigIn, db: Session = Depends(ge
 
 @app.get('/api/admin/attendance/records')
 def get_attendance_records(user_id: int | None = None, db: Session = Depends(get_db), actor: User = Depends(admin)):
+    require_plan_feature(actor, 'attendance')
     require_permission(actor, 'stats.view')
     tz = ZoneInfo('Asia/Yangon')
     now_local = datetime.now(tz)
