@@ -904,6 +904,58 @@ def me(db: Session = Depends(get_db), user: User = Depends(current_user)):
     team = db.get(Team, user.team_id) if user.team_id else None
     return {'id':user.id,'public_id':user.public_id,'username':user.username,'role':user.role,'team_id':user.team_id,'team_name':team.name if team else '', 'totp_enabled':user.totp_enabled,'permissions':user_permissions(user),'plan_tier':user.plan_tier or 'PROFESSIONAL','expires_at':user.expires_at.isoformat() if user.expires_at else None,'expired_locked':bool(user.expired_locked)}
 
+
+class AISupportChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    history: list[dict] = Field(default_factory=list, max_length=12)
+
+@app.post('/api/ai-support/chat')
+async def ai_support_chat(data: AISupportChatIn, user: User = Depends(current_user)):
+    if user.role != 'admin':
+        raise HTTPException(403, 'AI Customer Service is available to Administrator accounts only.')
+    if not settings.openai_api_key:
+        raise HTTPException(503, 'AI 客服尚未配置。请超级管理员在 Railway Variables 中配置 OPENAI_API_KEY 后重新部署。')
+    system_prompt = """你是 X-WALLET 平台内置的 AI 客服，服务对象是 Administrator 管理员。请使用用户提问的语言回答（中文问题用简体中文，英文问题用英文），语气专业、清楚、简洁。你只回答 X-WALLET 平台功能、套餐、额度、账号、团队、Telegram 连接、客户分配、离线通知、打卡、权限、2FA、员工管理、统计和管理后台操作问题。
+
+平台功能说明：
+- 套餐等级：STARTER、PROFESSIONAL、ENTERPRISE。套餐决定可绑定 Telegram 个人账号数、员工账号数、可创建管理员账号数，以及部分高级功能权限。实际额度以管理员账号页面显示的当前套餐额度为准，不要编造套餐价格或额度；不同账号可由超级管理员单独配置额度。
+- 创建员工/管理员：管理后台的“创建员工 / 管理员”区域填写用户名、至少 10 位初始密码、选择角色和团队，然后创建账号。创建管理员时可配置其权限、Telegram 账号额度、员工账号额度、管理员账号额度、套餐等级及登录有效期；管理员能创建哪些角色取决于超级管理员授予的权限。
+- Telegram 绑定：在“连接 Telegram 个人账号”区域选择绑定员工（可选），填写国际格式手机号，发送验证码，输入 Telegram 验证码；若启用 Telegram 两步验证，再输入 2FA 密码并完成授权。随后可在 Telegram 连接账号列表管理绑定关系。
+- 团队：在“创建团队 / 团队管理”输入团队名称并创建；创建员工时选择团队，或在员工账号列表用 Change Team 修改团队。
+- 员工离线通知：在“Telegram 员工离线通知”区域配置 Bot Token 和接收群组 Chat ID，开启离线通知并保存；员工 Telegram User ID 对照表及检测时间规则按页面说明配置。可使用发送测试通知验证设置。STARTER 套餐可能不包含该功能，需按页面提示升级。
+- 员工打卡：在“Telegram 员工打卡管理”配置外部 Bot 信息、打卡群 Chat ID、员工 Telegram User ID 对照表，并启用外部打卡事件接收；外部打卡 Bot 服务负责推送事件。
+- 员工账号管理：员工账号列表提供禁用/恢复登录、重置密码、Change Team、设置/重置 2FA、删除账号、Login Link 等操作；对其他管理员的权限设置和可管理范围受创建关系及权限限制。
+- 管理员权限：超级管理员可在员工账号列表点击“设置权限”，配置管理员权限、套餐等级和登录有效期。保存后权限由服务器端验证；如果按钮或功能不可见，检查账号当前权限及套餐。
+- 客户与会话：管理员可查看有权限访问的 Telegram 账号及客户资料，并按权限进行客户分配、取消分配、同步客户。员工聊天工作台只显示其被分配的客户。
+- 统计：管理后台服务概览、员工个人工作统计、在线状态、打卡记录等功能受 stats.view 权限及套餐限制。
+- 安全：管理员可设置个人 2FA；超级管理员/有相应权限的管理员可管理员工 2FA。不要要求用户把密码、Telegram 验证码、Bot Token、API 密钥或 Session 发给你。
+
+回答规则：按步骤说明具体菜单和操作；如果用户问到当前账号的确切剩余额度、套餐到期时间或某项功能是否已授权，而你无法读取该账号实时数据，就明确说明需要查看管理后台的员工账号列表或联系超级管理员，不要猜测。不要声称你已替用户执行任何操作。对于未在说明中确认的功能，坦诚表示需要超级管理员核实。"""
+    history = []
+    for item in data.history[-10:]:
+        if isinstance(item, dict) and item.get('role') in ('user', 'assistant') and isinstance(item.get('content'), str):
+            history.append({'role': item['role'], 'content': item['content'][:3000]})
+    messages = [{'role': 'system', 'content': system_prompt}, *history, {'role': 'user', 'content': data.message}]
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=45) as client:
+            response = await client.post(
+                'https://api.openai.com/v1/chat/completions',
+                headers={'Authorization': f'Bearer {settings.openai_api_key}', 'Content-Type': 'application/json'},
+                json={'model': 'gpt-4o-mini', 'messages': messages, 'temperature': 0.2, 'max_tokens': 900}
+            )
+        if response.status_code >= 400:
+            raise HTTPException(502, 'AI 客服暂时无法连接，请稍后重试或联系超级管理员。')
+        payload = response.json()
+        answer = payload.get('choices', [{}])[0].get('message', {}).get('content', '').strip()
+        if not answer:
+            raise HTTPException(502, 'AI 客服暂时没有返回内容，请稍后重试。')
+        return {'answer': answer}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, 'AI 客服暂时不可用，请稍后重试。')
+
 @app.get('/api/login-brand/{username}')
 def login_brand(username: str, db: Session = Depends(get_db)):
     # The login link already contains the employee username. Only return the

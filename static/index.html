@@ -371,6 +371,28 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 .plan-price small{font-size:11px;color:var(--muted,#aab6c8);font-weight:500}
 .plan-price .old-price{font-size:12px;color:#8d9bb0;font-weight:500}
 
+
+/* v7.9.31 Administrator AI support assistant */
+#xw-ai-launcher{position:fixed;left:18px;bottom:18px;z-index:8000;display:none;align-items:center;gap:10px;padding:8px 14px 8px 8px;border:1px solid #3d91d8;border-radius:999px;background:linear-gradient(135deg,#172a45,#1a263b);color:#eaf5ff;box-shadow:0 8px 28px rgba(0,0,0,.38);cursor:pointer}
+#xw-ai-launcher img{width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid #35c8ff}
+#xw-ai-launcher span{font-weight:700;font-size:13px}
+#xw-ai-panel{position:fixed;left:18px;bottom:78px;z-index:8001;width:min(390px,calc(100vw - 28px));height:min(570px,calc(100dvh - 110px));display:none;flex-direction:column;overflow:hidden;border:1px solid #36577c;border-radius:16px;background:linear-gradient(145deg,#17243a,#111b2c 70%,#14243a);box-shadow:0 18px 60px rgba(0,0,0,.55);color:#e8f0fb}
+#xw-ai-panel.open{display:flex}
+.xw-ai-head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(100deg,#1d3554,#17243a);border-bottom:1px solid #354d6b}
+.xw-ai-head img{width:42px;height:42px;object-fit:cover;border-radius:50%;border:2px solid #39c7ff}
+.xw-ai-head .xw-ai-title{font-weight:750;font-size:14px}.xw-ai-head small{display:block;color:#a9bfd9;font-size:11px;margin-top:3px}
+.xw-ai-close{margin-left:auto;background:transparent!important;color:#c9d7e8!important;border:1px solid #405875!important;min-height:32px;padding:3px 10px}
+#xw-ai-messages{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:14px;background:rgba(9,16,28,.42);scroll-behavior:smooth}
+.xw-ai-msg{max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border:1px solid #344a65;border-radius:12px;background:#202e43;color:#e8f0fb;font-size:13px;line-height:1.55}
+.xw-ai-msg.user{align-self:flex-end;background:#1e4779;border-color:#376fae}
+.xw-ai-msg.assistant{align-self:flex-start}
+.xw-ai-msg.error{border-color:#8b4650;background:#3a222c}
+.xw-ai-compose{flex:none;display:flex;align-items:flex-end;gap:8px;padding:10px;border-top:1px solid #354d6b;background:#17243a}
+#xw-ai-input{flex:1;min-width:0;min-height:66px;max-height:120px;resize:vertical;margin:0;padding:10px 11px;background:#1c2c43;color:#f1f6ff;border:1px solid #49698f;border-radius:10px;font:13px/1.45 inherit}
+#xw-ai-send{min-height:40px;padding:8px 13px;white-space:nowrap}
+#xw-ai-send:disabled{opacity:.55;cursor:wait}
+.xw-ai-foot{padding:0 12px 8px;background:#17243a;color:#90a5bf;font-size:10px}
+@media(max-width:600px){#xw-ai-launcher{left:12px;bottom:12px}#xw-ai-panel{left:10px;bottom:68px;width:calc(100vw - 20px);height:min(70dvh,560px)}}
 </style></head><body><div id="login" class="card" style="max-width:420px;margin:8vh auto"><h1 id="loginbrand">X-WALLET CHATTING</h1><p class="muted">公司客服系统 · 独立员工登录</p><label>用户名</label><input id="username" name="xwallet_login_identity" autocomplete="off" autocapitalize="none" spellcheck="false"><label>密码</label><input id="password" name="xwallet_login_secret" type="password" autocomplete="new-password"><button id="login-button" onclick="login()">登录</button><div id="twofa-step"><label>Google Authenticator 验证码</label><input id="login-2fa-code" inputmode="numeric" autocomplete="one-time-code" placeholder="输入 6 位验证码"><button onclick="verifyLogin2FA()">验证并登录</button></div><p id="loginerr" class="muted"></p></div>
 <div id="app" class="layout hidden"><aside class="side"><h2 id="brandname">X-WALLET SERVER</h2><button id="inboxnav" onclick="show('inbox')">💬 聊天工作台</button><button id="adminnav" onclick="show('admin')">⚙ 管理后台</button><button id="logoutnav" onclick="logout()">退出登录</button><p id="who" class="muted"></p></aside><main class="main"><div class="main-top"><div class="top-actions"><button id="theme-toggle" class="tool-button secondary" onclick="toggleTheme()" title="Light / Dark">☀︎ Light / ☾ Dark</button><button id="language-toggle" class="tool-button secondary" onclick="toggleLanguage()">中文 / English</button><button id="notify-toggle" class="icon-action hidden" onclick="toggleNotifications()" title="Notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notify-count" class="notification-count hidden">0</span></button><button id="sound-toggle" class="icon-action hidden" onclick="toggleSound()" title="Sound on/off" aria-label="Sound on/off"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a5 5 0 0 1 0 6M17.5 6.5a9 9 0 0 1 0 11"/></svg></button><button id="securitybtn" class="secondary" onclick="open2FASettings()">🔐 2FA 安全设置</button><select id="top-telegram-account" class="top-account-select hidden" title="选择 Telegram 账号" onchange="changeTopTelegramAccount(this.value)"><option value="">全部 Telegram 账号</option></select><div id="userpill" class="user-pill"></div><div id="notification-pop" class="notification-pop hidden"><div class="row"><b>Notifications</b><button class="secondary" onclick="clearNotifications()">Clear</button></div><div id="notification-list" class="muted">No new customers.</div></div></div></div><section id="inbox"><h1>聊天工作台</h1><div class="row"><input id="search" placeholder="搜索客户编号 / 昵称" oninput="renderInbox()"><select id="filter" onchange="renderInbox()"><option value="all">全部</option><option value="unread">未读</option><option value="unreplied">未回</option><option value="archived">Archived</option></select><select id="inbox-employee-filter" class="hidden" style="max-width:360px" onchange="changeInboxEmployee(this.value)"><option value="">选择员工账号</option></select><select id="inbox-account-filter" class="hidden" style="max-width:360px" onchange="changeInboxAccount(this.value)"><option value="">选择已绑定的 Telegram 账号</option></select></div><div class="chatlayout"><div class="list" id="inboxlist"></div><div class="messages"><div id="chathead">选择一个客户</div><div id="messages" style="height:48vh;overflow:auto"></div><textarea id="compose" placeholder="输入消息..." rows="3"></textarea><div id="clipboard-preview"></div>
 <div class="chat-tools">
@@ -558,6 +580,8 @@ async function verifyLogin2FA(){try{
 async function init(){try{
  me=await api('/me');
  scheduleAdminExpiryLogout();
+ if(me.role==='admin'&&$('xw-ai-launcher'))$('xw-ai-launcher').style.display='inline-flex';
+ if(['admin','superadmin'].includes(me.role)){xwPermissionSnapshot=xwPermissionSignature(me);startXWLivePermissionSync();}
  const businessLabelInput=$('profile-business-label');
  if(businessLabelInput)businessLabelInput.disabled=!['superadmin','admin'].includes(me.role);
  if(expectedUsername && me.username.toLowerCase()!==expectedUsername.toLowerCase()) throw Error('此登录链接仅属于员工 '+expectedUsername+'，当前会话不匹配，请重新登录。');
@@ -2081,6 +2105,69 @@ function roleLabel(role){return ({superadmin:'Super Admin',admin:'Administrator'
 function formatMyanmar(value){if(!value)return '--';const d=new Date(value);if(Number.isNaN(d.getTime()))return String(value);return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Yangon',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(d)+' (MMT)'}
 $('compose').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('login-2fa-code').addEventListener('keydown',e=>{if(e.key==='Enter')verifyLogin2FA()});window.addEventListener('focus',()=>{if(token&&$('inbox')&&!$('inbox').classList.contains('hidden'))renderInbox()});
 
+
+// v7.9.31 AI support widget: message list scrolls independently; composer remains below it.
+let xwAiHistory=[];
+function toggleXWAiPanel(open){
+ const panel=$('xw-ai-panel');if(!panel)return;
+ panel.classList.toggle('open',!!open);
+ if(open)setTimeout(()=>$('xw-ai-input')?.focus(),60);
+}
+function appendXWAiMessage(role,content,error=false){
+ const list=$('xw-ai-messages');if(!list)return;
+ const node=document.createElement('div');node.className='xw-ai-msg '+(role==='user'?'user':'assistant')+(error?' error':'');
+ node.textContent=content;list.appendChild(node);list.scrollTop=list.scrollHeight;return node;
+}
+async function sendXWAiMessage(){
+ const input=$('xw-ai-input'),button=$('xw-ai-send');const message=(input?.value||'').trim();
+ if(!message||button?.disabled)return;
+ input.value='';appendXWAiMessage('user',message);
+ const prior=xwAiHistory.slice(-10);xwAiHistory.push({role:'user',content:message});
+ button.disabled=true;button.textContent='…';
+ const waiting=appendXWAiMessage('assistant','正在查询平台知识…');
+ try{
+  const result=await api('/ai-support/chat',{method:'POST',body:JSON.stringify({message,history:prior})});
+  waiting.textContent=result.answer||'暂时没有收到回复。';
+  xwAiHistory.push({role:'assistant',content:waiting.textContent});
+ }catch(err){waiting.classList.add('error');waiting.textContent=err.message||'AI 客服暂时不可用，请稍后重试。';}
+ finally{button.disabled=false;button.textContent='发送';const list=$('xw-ai-messages');if(list)list.scrollTop=list.scrollHeight;input?.focus();}
+}
+$('xw-ai-input')?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendXWAiMessage();}});
+
+let xwPermissionSnapshot='';
+function xwPermissionSignature(data){return JSON.stringify({role:data?.role,permissions:[...(data?.permissions||[])].sort(),plan_tier:data?.plan_tier,expires_at:data?.expires_at,expired_locked:data?.expired_locked});}
+function applyXWLivePermissions(){
+ if(!me||!['admin','superadmin'].includes(me.role))return;
+ const allowed=(...keys)=>keys.some(k=>hasPermission(k));
+ const setCard=(selector,visible)=>{const node=$(selector);if(node)(node.closest('.card')||node).classList.toggle('permission-hidden',!visible);};
+ setCard('employee-ip-security',me.role==='superadmin');
+ setCard('offline-alert-card',me.role==='superadmin'||(me.plan_tier||'PROFESSIONAL').toUpperCase()!=='STARTER');
+ setCard('attendance-bot-card',me.role==='superadmin'||(me.plan_tier||'PROFESSIONAL').toUpperCase()!=='STARTER');
+ setCard('staff-monitor-rows',allowed('stats.view'));
+ setCard('users',allowed('users.create_employee','users.create_admin','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa'));
+ setCard('accounts',allowed('telegram.connect','telegram.sync','customers.assign'));
+ setCard('customers',allowed('customers.assign','telegram.sync'));
+ setCard('newuser',allowed('users.create_employee','users.create_admin'));
+ setCard('teamname',allowed('teams.manage'));
+ const teamSelect=$('newteam');if(teamSelect)teamSelect.disabled=!allowed('teams.manage','users.manage_team');
+ const tgPhone=$('phone');if(tgPhone){const card=tgPhone.closest('.card');if(card)card.classList.toggle('permission-hidden',!allowed('telegram.connect'));}
+}
+async function startXWLivePermissionSync(){
+ if(!['admin','superadmin'].includes(me?.role)||window.xwLivePermissionTimer)return;
+ xwPermissionSnapshot=xwPermissionSignature(me);
+ window.xwLivePermissionTimer=setInterval(async()=>{
+  if(!token||document.hidden)return;
+  try{
+   const latest=await api('/me');const signature=xwPermissionSignature(latest);
+   if(signature!==xwPermissionSnapshot){
+    xwPermissionSnapshot=signature;me=latest;scheduleAdminExpiryLogout();applyXWLivePermissions();
+    if(latest.role==='admin'&&$('xw-ai-launcher'))$('xw-ai-launcher').style.display='inline-flex';
+    if(typeof loadAdmin==='function')loadAdmin().catch(err=>console.warn('Live permission refresh failed:',err));
+   }
+  }catch(err){if(err?.status===401)clearInterval(window.xwLivePermissionTimer);}
+ },4000);
+}
+
 if(localStorage.getItem('xwallet_theme')==='light'){document.body.classList.add('light-theme');$('theme-toggle').textContent='☾ Dark'}if(uiLanguage==='en')toggleLanguage();if($('sound-toggle')){$('sound-toggle').title=soundEnabled?'Sound on':'Sound off';$('sound-toggle').style.opacity=soundEnabled?'1':'.5'}
 if(employeeRoute){$('password').focus()}
 if(token)init();
@@ -2088,4 +2175,15 @@ if(token)init();
 <div id="customer-context-menu" role="menu" aria-label="Customer actions"><button type="button" onclick="customerMenuAction('archive')">▣ Archive</button><button type="button" onclick="customerMenuAction('pin')">📌 Pin</button><button type="button" onclick="customerMenuAction('unread')">◉ Mark as Unread</button></div>
 
 <div id="center-notice-layer" aria-live="assertive"><div class="center-notice-card"><h3 id="center-notice-title">New notification</h3><p id="center-notice-body"></p><div class="center-notice-actions"><button type="button" class="secondary" onclick="dismissCenterNotice()">关闭</button><button type="button" onclick="openCenterNoticeCustomer()">查看客户</button></div></div></div>
+
+<div id="xw-ai-launcher" role="button" tabindex="0" aria-label="AI Customer Service" onclick="toggleXWAiPanel(true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleXWAiPanel(true)}">
+ <img src="/static/assets/ai-customer-service.webp" alt="AI Customer Service"><span>AI 客服 · AI Support</span>
+</div>
+<div id="xw-ai-panel" role="dialog" aria-label="AI Customer Service" aria-modal="false">
+ <div class="xw-ai-head"><img src="/static/assets/ai-customer-service.webp" alt="AI Customer Service"><div><div class="xw-ai-title">X-WALLET AI 客服</div><small>平台功能 · 套餐额度 · 账号管理 · Telegram</small></div><button class="xw-ai-close" type="button" onclick="toggleXWAiPanel(false)">关闭</button></div>
+ <div id="xw-ai-messages" aria-live="polite"><div class="xw-ai-msg assistant">你好！我是 X-WALLET AI 客服。你可以询问套餐等级与额度、创建员工或管理员、绑定 Telegram、创建团队、离线通知、权限设置，以及管理后台的其他功能。</div></div>
+ <div class="xw-ai-compose"><textarea id="xw-ai-input" rows="2" placeholder="输入你的问题…（Enter 发送，Shift + Enter 换行）"></textarea><button id="xw-ai-send" type="button" onclick="sendXWAiMessage()">发送</button></div>
+ <div class="xw-ai-foot">请勿发送密码、验证码、Bot Token 或 API 密钥。</div>
+</div>
+
 </body></html>
