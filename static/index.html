@@ -224,6 +224,7 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #reaction-menu{position:fixed;z-index:30000;display:none;gap:5px;padding:8px;background:#1b2433;border:1px solid #5476a4;border-radius:12px;box-shadow:0 12px 36px #0009}
 #reaction-menu.visible{display:flex}
 #reaction-menu button{display:grid;place-items:center;padding:6px;min-width:38px;width:38px;height:38px;color:#dceaff;background:#233a5b;border:1px solid #426b9d;border-radius:9px;cursor:pointer}#reaction-menu button:hover{background:#315b8d;color:#fff}#reaction-menu svg{width:22px;height:22px;display:block}
+.message-reaction{display:inline-grid;place-items:center;width:28px;height:28px;margin:5px 0 2px;padding:4px;border-radius:8px;background:rgba(70,125,190,.18);border:1px solid rgba(100,155,220,.45);color:#f2c96b;vertical-align:middle}.message-reaction svg{width:19px;height:19px;display:block}
 #center-notice-layer{position:fixed;inset:0;z-index:25000;display:none;align-items:center;justify-content:center;background:rgba(2,7,16,.58);backdrop-filter:blur(5px);padding:18px}
 #center-notice-layer.visible{display:flex}
 .center-notice-card{width:min(460px,calc(100vw - 32px));padding:22px;background:#1b2433;color:#edf3ff;border:1px solid #5476a4;border-radius:16px;box-shadow:0 24px 80px #000b}
@@ -470,7 +471,7 @@ async function init(){try{
  if(!window.staffRefreshTimer&&isAdmin)window.staffRefreshTimer=setInterval(()=>{if(token&&!document.hidden&&$('admin')&&!$('admin').classList.contains('hidden'))loadStaffMonitor()},25000);
  }catch(e){$('loginerr').textContent=e.message;localStorage.removeItem(sessionKey);localStorage.removeItem(sessionKey+':presence');token=null;me=null;$('password').value='';if(superadminRoute)$('username').value='';}}
 async function logout(){try{if(token)await api('/presence/logout',{method:'POST'})}catch(e){}if(heartbeatTimer)clearInterval(heartbeatTimer);localStorage.removeItem(sessionKey);localStorage.removeItem(sessionKey+':presence');token=null;me=null;$('password').value='';if(superadminRoute)$('username').value='';location.reload()}
-function show(id){const isAdmin=me&&me.role==='superadmin';const isFinding=me&&me.role==='finding';if(id==='admin'&&!isAdmin)id='inbox';if(id==='channels'&&!isAdmin)id='inbox';['inbox','admin','channels'].forEach(x=>$(x).classList.toggle('hidden',x!==id));if(id==='admin')loadAdmin();if(id==='inbox')renderInbox()}
+function show(id){const canOpenAdmin=me&&['superadmin','admin'].includes(me.role);const isSuperAdmin=me&&me.role==='superadmin';if(id==='admin'&&!canOpenAdmin)id='inbox';if(id==='channels'&&!isSuperAdmin)id='inbox';['inbox','admin','channels'].forEach(x=>$(x).classList.toggle('hidden',x!==id));if(id==='admin')loadAdmin();if(id==='inbox')renderInbox()}
 let inboxRefreshInFlight=null;
 let inboxEmployeeOptionsLoaded=false;
 let inboxAccountOptionsLoaded=false;
@@ -692,8 +693,17 @@ async function refreshActiveReadReceipts(customerId){
   if(checks){checks.textContent=row.read?'✓✓':'✓';checks.title=row.read?'Read by recipient':'Sent';}
  }
 }
+const REACTION_SVG={
+  like:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v11H3V10h4Zm3 11h7.2a2 2 0 0 0 1.95-1.55l1.7-7A2 2 0 0 0 18.9 10H14l.7-3.1A2.4 2.4 0 0 0 12.35 4L8 10v9a2 2 0 0 0 2 2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  love:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.2-8.8 11-8.8 11s-8.8-5.8-8.8-11A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  laugh:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 14s1.2 3 4 3 4-3 4-3M8.5 9.5h.1m6.8 0h.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  wow:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 9h.1m5.8 0h.1M12 13v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  sad:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 17s1.2-3 4-3 4 3 4 3M8.5 9.5h.1m6.8 0h.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  fire:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2.8c.8 4-2.7 4.8-1.2 8.1 1-1 2.1-2.2 2.1-4.1 3.5 2.5 5.1 5.2 4.2 8.5A6.7 6.7 0 0 1 5.3 14c-.2-2.6 1.2-4.8 3.5-6.8-.1 2.7.8 3.6 1.5 4.1C10.5 7.7 13.5 6.7 13.5 2.8Z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>'
+};
+function reactionBadge(key){return REACTION_SVG[key]?`<span class="message-reaction" data-reaction="${key}" title="Reaction">${REACTION_SVG[key]}</span>`:''}
 async function renderMessageList(ms){
- $('messages').innerHTML=ms.map(m=>`<div class="bubble ${m.direction==='out'?'out':''}" data-message-id="${m.id}" oncontextmenu="event.preventDefault();openReactionMenu(event,${m.id})"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${renderTelegramText(m.text||'',m.source_account_id,savedMessagesGroupMode)}</div><div id="media-${m.id}"></div><small class="muted">${formatMyanmar(m.sent_at)} · ${esc(m.sender||'')}${m.direction==='out'?` <span class="telegram-read-checks" title="${m.read_by_recipient?'Read by recipient':'Sent'}">${m.read_by_recipient?'✓✓':'✓'}</span>`:''}</small>${m.direction==='out'?'<div class="chat-tools"><button class="chat-action-pill" onclick="forwardMessage('+m.id+')">↗ Forward</button><button class="chat-action-pill" onclick="deleteMessageForMe('+m.id+')">Delete for me</button><button class="chat-action-pill" onclick="deleteMessageForEveryone('+m.id+')">Delete for everyone</button></div>':''}</div>`).join('');
+ $('messages').innerHTML=ms.map(m=>`<div class="bubble ${m.direction==='out'?'out':''}" data-message-id="${m.id}" oncontextmenu="event.preventDefault();openReactionMenu(event,${m.id})"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${renderTelegramText(m.text||'',m.source_account_id,savedMessagesGroupMode)}</div><div id="media-${m.id}"></div>${reactionBadge(m.reaction||'')}<small class="muted">${formatMyanmar(m.sent_at)} · ${esc(m.sender||'')}${m.direction==='out'?` <span class="telegram-read-checks" title="${m.read_by_recipient?'Read by recipient':'Sent'}">${m.read_by_recipient?'✓✓':'✓'}</span>`:''}</small>${m.direction==='out'?'<div class="chat-tools"><button class="chat-action-pill" onclick="forwardMessage('+m.id+')">↗ Forward</button><button class="chat-action-pill" onclick="deleteMessageForMe('+m.id+')">Delete for me</button><button class="chat-action-pill" onclick="deleteMessageForEveryone('+m.id+')">Delete for everyone</button></div>':''}</div>`).join('');
  $('messages').scrollTop=$('messages').scrollHeight;
  // Reuse media object URLs across customer clicks; never re-download the same file
  // merely because the text conversation was re-rendered.
@@ -1189,7 +1199,7 @@ const TELEGRAM_REACTION_VALUES={like:'👍',love:'❤️',laugh:'😂',wow:'😮
 async function applyMessageReaction(reactionKey){
  const id=reactionMessageId;$('reaction-menu').classList.remove('visible');if(!id)return;
  const emoji=TELEGRAM_REACTION_VALUES[reactionKey];if(!emoji)return;
- try{await api('/messages/'+id+'/reaction',{method:'POST',body:JSON.stringify({emoji})});}
+  try{const result=await api('/messages/'+id+'/reaction',{method:'POST',body:JSON.stringify({reaction:reactionKey,emoji})});const bubble=document.querySelector('.bubble[data-message-id="'+id+'"]');if(bubble){bubble.querySelector('.message-reaction')?.remove();const meta=bubble.querySelector('small.muted');if(meta)meta.insertAdjacentHTML('beforebegin',reactionBadge(result.reaction||reactionKey));}const cached=customerMessageMemoryCache.get(customerMessageCacheKey(activeCustomer))||[];const item=cached.find(x=>Number(x.id)===Number(id));if(item)item.reaction=result.reaction||reactionKey;}
  catch(e){const msg=String(e.message||e);if(/PREMIUM_ACCOUNT_REQUIRED|premium account is required/i.test(msg)){showModal('Telegram 反应权限受限','Telegram 服务器拒绝了当前账号的消息反应操作。请使用有权限的 Telegram 账号。',true);}else{showModal('消息反应失败',msg,true);}}
 }
 document.addEventListener('click',e=>{const menu=$('reaction-menu');if(menu&&!menu.contains(e.target))menu.classList.remove('visible')});
@@ -1250,7 +1260,7 @@ async function createUser(){
   $('newuser').value='';$('newpass').value='';
   showModal('账号创建成功',`${roleLabel(d.role)} account ${d.username} created.`,false,
    `<div class="modal-linkrow"><input id="created-login-url" readonly value="${esc(d.login_url)}"><button onclick="copyCreatedLink()">Copy link</button></div><div class="modal-note">The link pre-fills the username only. The employee must still enter their password. To use a branded domain, set APP_BASE_URL to your own domain in the hosting variables.</div>`);
-  loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));
+  try{if(adminLoadInFlight)await adminLoadInFlight.catch(()=>{});await loadAdmin();}catch(refreshError){console.warn('Admin account list refresh failed:',refreshError.message);}
  }catch(e){showModal('创建账号失败',e.message,true)}
 }
 async function createTeam(){

@@ -286,6 +286,8 @@ with engine.begin() as conn:
     )
     if 'transcript' not in message_columns:
         conn.exec_driver_sql("ALTER TABLE messages ADD COLUMN transcript TEXT NOT NULL DEFAULT ''")
+    if 'reaction_key' not in message_columns:
+        conn.exec_driver_sql("ALTER TABLE messages ADD COLUMN reaction_key VARCHAR(20) NOT NULL DEFAULT ''")
 
 def make_public_user_id(db):
     for _ in range(200):
@@ -1973,6 +1975,7 @@ async def messages(cid:int, limit:int=200, before:int|None=None, after:int|None=
         'source_account_id': c.account_id if c.is_saved_messages else None,
         'direction':m.direction,
         'read_by_recipient':bool(getattr(m, 'read_by_recipient', False)),
+        'reaction':getattr(m, 'reaction_key', '') or '',
         'text':redact(m.body, hide_telegram_usernames=not c.is_saved_messages) if user.role not in ('admin','superadmin') else m.body,
         'sent_at':utc_iso(m.sent_at),
         'sender':m.sender_label,
@@ -2240,19 +2243,32 @@ async def react_to_chat_message(mid:int, data:dict, db:Session=Depends(get_db), 
     msg=db.get(Message,mid)
     if not msg or not can_access(db,user,msg.customer_id):
         raise HTTPException(404,'Message not found')
-    emoji=str(data.get('emoji') or '').strip()
-    if not emoji or len(emoji)>16:
-        raise HTTPException(400,'Choose one valid emoji reaction.')
+    reaction_values = {'like':'👍','love':'❤️','laugh':'😂','wow':'😮','sad':'😢','fire':'🔥'}
+    requested = str(data.get('reaction') or data.get('emoji') or '').strip()
+    reverse_values = {value:key for key,value in reaction_values.items()}
+    reaction_key = requested if requested in reaction_values else reverse_values.get(requested)
+    if not reaction_key:
+        raise HTTPException(400,'Choose one valid reaction.')
+    emoji = reaction_values[reaction_key]
     customer=db.get(Customer,msg.customer_id)
     if not customer or not msg.telegram_message_id or not str(msg.telegram_message_id).isdigit():
         raise HTTPException(409,'Telegram message reference is unavailable.')
     account_id, peer_id, telegram_message_id = customer.account_id, customer.telegram_peer_id, int(msg.telegram_message_id)
+    # Do not hold a database connection while calling Telegram.
     db.close()
     try:
         await tg.send_reaction(account_id, peer_id, telegram_message_id, emoji)
     except Exception as exc:
         raise HTTPException(502,'Telegram reaction failed: '+str(exc)[:220])
-    return {'ok':True,'emoji':emoji}
+    # Save only after Telegram confirms success, so the workbench never shows a
+    # reaction that Telegram rejected. Use a fresh DB session after the RPC.
+    with SessionLocal() as write_db:
+        saved = write_db.get(Message, mid)
+        if not saved:
+            raise HTTPException(404,'Message not found after Telegram reaction.')
+        saved.reaction_key = reaction_key
+        write_db.commit()
+    return {'ok':True,'emoji':emoji,'reaction':reaction_key}
 
 
 @app.post('/api/messages/{mid}/forward')

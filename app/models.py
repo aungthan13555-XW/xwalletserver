@@ -105,6 +105,7 @@ class Message(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     sender_label: Mapped[str] = mapped_column(String(120), default='Customer')
     read_by_recipient: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    reaction_key: Mapped[str] = mapped_column(String(20), default='', nullable=False)
     __table_args__ = (UniqueConstraint('customer_id','telegram_message_id', name='uq_message_tg'),)
 
 class MessageUserHide(Base):
