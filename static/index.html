@@ -2189,4 +2189,113 @@ if(token)init();
  <div class="xw-ai-foot">请勿发送密码、验证码、Bot Token 或 API 密钥。</div>
 </div>
 
+
+<script>
+/* v7.9.34: consistent keyboard access for existing controls only. */
+(function installXWalletKeyboardAccess(){
+  if (window.__xwalletKeyboardAccessInstalled) return;
+  window.__xwalletKeyboardAccessInstalled = true;
+
+  const isVisible = (el) => !!el && !el.classList.contains('hidden') &&
+    getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';
+  const isEditable = (el) => {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = (el.tagName || '').toLowerCase();
+    return tag === 'textarea' || tag === 'select' ||
+      (tag === 'input' && !['button','submit','reset','checkbox','radio','file','range','color','image'].includes((el.type || '').toLowerCase()));
+  };
+
+  // Native <button>, links and form controls already implement Enter/Space/Tab.
+  // Add the same activation behavior only to custom, non-native clickable surfaces.
+  let customSpaceTarget = null;
+  document.addEventListener('keydown', (event) => {
+    const target = event.target;
+    const key = event.key;
+    const modal = document.getElementById('appmodal');
+    const aiPanel = document.getElementById('xw-ai-panel');
+    const notice = document.getElementById('center-notice-layer');
+    const emoji = document.getElementById('emoji-panel');
+    const notification = document.getElementById('notification-pop');
+
+    if (key === 'Escape') {
+      if (isVisible(modal)) {
+        event.preventDefault();
+        if (typeof window.closeModal === 'function') window.closeModal();
+        return;
+      }
+      if (aiPanel?.classList.contains('open')) {
+        event.preventDefault();
+        if (typeof window.toggleXWAiPanel === 'function') window.toggleXWAiPanel(false);
+        return;
+      }
+      if (notice && isVisible(notice)) {
+        event.preventDefault();
+        if (typeof window.dismissCenterNotice === 'function') window.dismissCenterNotice();
+        return;
+      }
+      if (emoji && isVisible(emoji)) { event.preventDefault(); emoji.classList.add('hidden'); return; }
+      if (notification && isVisible(notification)) { event.preventDefault(); notification.classList.add('hidden'); return; }
+      return;
+    }
+
+    // Prevent Backspace from navigating away when focus is not in an editable field.
+    if (key === 'Backspace' && !isEditable(target) && !target?.matches?.('select')) {
+      event.preventDefault();
+      return;
+    }
+
+    // Enter confirms an open modal when focus is outside it, or from a single-line
+    // field inside it. Textareas retain normal Enter/newline behavior.
+    if (key === 'Enter' && isVisible(modal)) {
+      const insideModal = modal.contains(target);
+      if (!insideModal) {
+        event.preventDefault();
+        document.getElementById('modal-confirm')?.click();
+        return;
+      }
+      if (target?.tagName?.toLowerCase() === 'input' && !event.isComposing) {
+        event.preventDefault();
+        document.getElementById('modal-confirm')?.click();
+        return;
+      }
+    }
+
+    // Custom role=button / tabindex click surfaces need explicit keyboard activation.
+    // Exclude the AI launcher because it already has its own Enter/Space handler.
+    const customClickable = target && target.id !== 'xw-ai-launcher' &&
+      !target.matches('button,a,input,textarea,select,option,[contenteditable="true"]') &&
+      (target.getAttribute('role') === 'button' || (target.hasAttribute('tabindex') && typeof target.onclick === 'function'));
+    if (customClickable && key === 'Enter') {
+      event.preventDefault();
+      if (!event.repeat && !target.getAttribute('aria-disabled') && !target.hasAttribute('disabled')) target.click();
+    } else if (customClickable && (key === ' ' || key === 'Spacebar')) {
+      event.preventDefault();
+      if (!event.repeat) customSpaceTarget = target;
+    }
+  });
+
+  document.addEventListener('keyup', (event) => {
+    if ((event.key === ' ' || event.key === 'Spacebar') && customSpaceTarget) {
+      const target = customSpaceTarget;
+      customSpaceTarget = null;
+      if (target === document.activeElement && !target.getAttribute('aria-disabled') && !target.hasAttribute('disabled')) target.click();
+    }
+  });
+
+  // Make keyboard focus visible without changing the existing visual theme.
+  const style = document.createElement('style');
+  style.id = 'xwallet-keyboard-focus-style';
+  style.textContent = `
+    button:focus-visible, a[href]:focus-visible, [role="button"]:focus-visible,
+    input:focus-visible, textarea:focus-visible, select:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid #70b8ff !important;
+      outline-offset: 2px !important;
+    }
+  `;
+  document.head.appendChild(style);
+})();
+</script>
+
 </body></html>
