@@ -163,7 +163,6 @@ with engine.begin() as conn:
 
 # Fine-grained delegated-admin permissions. Superadmins always bypass this matrix.
 ADMIN_PERMISSION_KEYS = {
-    'alerts.manage', 'attendance.manage',
     'users.create_employee', 'users.create_admin', 'users.manage_status',
     'users.delete', 'users.reset_password', 'users.manage_team', 'users.manage_2fa',
     'teams.manage', 'telegram.connect', 'telegram.sync', 'customers.assign',
@@ -183,14 +182,14 @@ def user_permissions(user):
 def require_permission(actor, permission):
     if actor.role == 'superadmin':
         return
-    if actor.role not in ('admin','subsuperadmin') or (permission != 'stats.view' and permission not in user_permissions(actor)):
+    if actor.role != 'admin' or (permission != 'stats.view' and permission not in user_permissions(actor)):
         raise HTTPException(403, f'Missing administrator permission: {permission}')
 
 def require_any_permission(actor, *permissions):
     if actor.role == 'superadmin':
         return
     allowed=set(user_permissions(actor))
-    if actor.role not in ('admin','subsuperadmin') or not (('stats.view' in permissions) or (allowed & set(permissions))):
+    if actor.role != 'admin' or not (('stats.view' in permissions) or (allowed & set(permissions))):
         raise HTTPException(403, 'Missing administrator permission: ' + ' or '.join(permissions))
 
 
@@ -212,7 +211,7 @@ def _enforce_admin_quota(db, actor, kind):
     if kind == 'employee':
         query = query.filter(User.role.in_(['employee','chatting','finding','online_service']))
     elif kind == 'admin':
-        query = query.filter(User.role.in_(['admin','subsuperadmin']))
+        query = query.filter(User.role == 'admin')
     count = query.count()
     if limit <= 0 or count >= limit:
         raise HTTPException(403, f'{kind.title()} account quota reached ({count}/{limit}). Contact the super administrator.')
@@ -735,7 +734,7 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     return user
 
 def admin(user: User = Depends(current_user)):
-    if user.role not in ('superadmin','admin','subsuperadmin'): raise HTTPException(403,'Administrator only')
+    if user.role not in ('superadmin','admin'): raise HTTPException(403,'Administrator only')
     return user
 
 def superadmin(user: User = Depends(current_user)):
@@ -932,7 +931,7 @@ def admin_setup_user_2fa(uid: int, db: Session = Depends(get_db), actor: User = 
     target = db.get(User, uid)
     if not target or not target.active:
         raise HTTPException(404, 'Active user not found')
-    if target.role in ('admin', 'superadmin','subsuperadmin') and actor.role != 'superadmin':
+    if target.role in ('admin', 'superadmin') and actor.role != 'superadmin':
         raise HTTPException(403, 'Only the super administrator can manage administrator 2FA')
     secret = pyotp.random_base32()
     try:
@@ -960,7 +959,7 @@ def admin_confirm_user_2fa(uid: int, data: TwoFactorCodeIn, db: Session = Depend
     target = db.get(User, uid)
     if not target or not target.active or not target.totp_secret:
         raise HTTPException(404, '2FA setup was not found for this active account')
-    if target.role in ('admin', 'superadmin','subsuperadmin') and actor.role != 'superadmin':
+    if target.role in ('admin', 'superadmin') and actor.role != 'superadmin':
         raise HTTPException(403, 'Only the super administrator can manage administrator 2FA')
     if not pyotp.TOTP(decrypt_session(target.totp_secret)).verify(data.code.strip(), valid_window=1):
         raise HTTPException(400, 'The 2FA code is incorrect. Scan the QR code and try again.')
@@ -987,7 +986,7 @@ def list_users(db: Session = Depends(get_db), actor: User = Depends(admin)):
     require_any_permission(actor, 'users.create_employee','users.create_admin','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa','customers.assign')
     query = db.query(User)
     if actor.role != 'superadmin':
-        query = query.filter(User.role.notin_(['superadmin','subsuperadmin']))
+        query = query.filter(User.role != 'superadmin')
     return [{'id':u.id,'public_id':u.public_id,'username':(u.username[len(f'deleted_{u.id}_'):] if u.username.startswith(f'deleted_{u.id}_') else u.username),'deleted':u.username.startswith(f'deleted_{u.id}_'),'role':u.role,'team_id':u.team_id,'active':u.active,'totp_enabled':u.totp_enabled,'created_at':u.created_at.isoformat(),'last_seen':u.last_seen.isoformat() if u.last_seen else None,'created_by_user_id':u.created_by_user_id,'permissions':user_permissions(u),
              **({'telegram_account_limit':u.telegram_account_limit,'employee_account_limit':u.employee_account_limit,
                  'admin_account_limit':u.admin_account_limit,
@@ -998,13 +997,12 @@ def list_users(db: Session = Depends(get_db), actor: User = Depends(admin)):
 @app.post('/api/admin/users')
 def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), actor: User = Depends(admin)):
     username = data.username.strip()
-    if data.role in ('admin','subsuperadmin'):
-        if data.role == 'subsuperadmin' and actor.role != 'superadmin': raise HTTPException(403, 'Only the Super Admin can create X-WALLET SUPERADMIN accounts.')
+    if data.role == 'admin':
         require_permission(actor, 'users.create_admin')
     else:
         require_permission(actor, 'users.create_employee')
-    if data.role in ('admin','subsuperadmin'):
-        if data.role == 'admin': _enforce_admin_quota(db, actor, 'admin')
+    if data.role == 'admin':
+        _enforce_admin_quota(db, actor, 'admin')
     else:
         _enforce_admin_quota(db, actor, 'employee')
     if not username or len(username) > 80:
@@ -1016,11 +1014,9 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
         not_delegable = sorted(set(data.permissions) - set(user_permissions(actor)))
         if not_delegable:
             raise HTTPException(403, 'You cannot grant permissions you do not have: ' + ', '.join(not_delegable))
-    if data.role not in ('admin', 'subsuperadmin', 'employee', 'chatting', 'finding', 'online_service'):
+    if data.role not in ('admin', 'employee', 'chatting', 'finding', 'online_service'):
         raise HTTPException(400, 'Role must be Administrator, Chatting, Finding, or Online Service')
-    if data.role == 'subsuperadmin':
-        assigned_telegram_limit, assigned_employee_limit, assigned_admin_limit = 50, 50, 1
-    elif data.role == 'admin':
+    if data.role == 'admin':
         if actor.role == 'superadmin':
             if data.telegram_account_limit not in (5,10,15,20,30,50):
                 raise HTTPException(400, 'Telegram account quota must be 5, 10, 15, 20, 30, or 50.')
@@ -1047,7 +1043,7 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
         raise HTTPException(409, 'Username already exists (usernames are case-insensitive)')
     resolved_team_id = data.team_id
     if resolved_team_id is None and getattr(data, 'auto_team', True):
-        team_name = {'chatting': 'Chatting', 'finding': 'Finding', 'online_service': 'Online Service', 'admin': 'Admin', 'subsuperadmin': 'X-WALLET SUPERADMIN'}.get(data.role)
+        team_name = {'chatting': 'Chatting', 'finding': 'Finding', 'online_service': 'Online Service', 'admin': 'Admin'}.get(data.role)
         if team_name:
             matched_team = db.query(Team).filter(func.lower(Team.name) == team_name.lower()).first()
             # Older deployments may already have the dedicated team named "Service".
@@ -1060,7 +1056,7 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
         u = User(username=username, public_id=make_public_user_id(db),
                  password_hash=hash_password(data.password), role=data.role,
                  team_id=resolved_team_id, created_by_user_id=actor.id, active=True,
-                 permissions=json.dumps(sorted({p for p in data.permissions if p in ADMIN_PERMISSION_KEYS}) if data.role in ('admin','subsuperadmin') else []),
+                 permissions=json.dumps(sorted({p for p in data.permissions if p in ADMIN_PERMISSION_KEYS}) if data.role == 'admin' else []),
                   telegram_account_limit=assigned_telegram_limit,
                   employee_account_limit=assigned_employee_limit,
                   admin_account_limit=assigned_admin_limit)
@@ -1078,7 +1074,7 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
     audit(db, actor, 'user.create', 'user', u.id)
     from urllib.parse import quote
     base_url = (settings.app_base_url or 'https://xwalletserver-production.up.railway.app').rstrip('/')
-    login_prefix = '/admin-login/' if u.role in ('admin','subsuperadmin') else ('/finding/' if u.role == 'finding' else ('/online-service/' if u.role == 'online_service' else '/login/'))
+    login_prefix = '/admin-login/' if u.role == 'admin' else ('/finding/' if u.role == 'finding' else ('/online-service/' if u.role == 'online_service' else '/login/'))
     login_path = login_prefix + quote(u.username, safe='')
     login_url = base_url + login_path
     return {'id': u.id, 'public_id': u.public_id, 'username': u.username,
@@ -1089,7 +1085,7 @@ def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Dep
     require_permission(actor, 'users.manage_status')
     u=db.get(User,uid)
     if not u: raise HTTPException(404,'User not found')
-    if u.role == 'superadmin' or (actor.role != 'superadmin' and u.role in ('admin','subsuperadmin')):
+    if u.role == 'superadmin' or (actor.role != 'superadmin' and u.role == 'admin'):
         raise HTTPException(403, 'You cannot change the status of this administrator account')
     if u.id == actor.id and not active:
         raise HTTPException(400, 'You cannot disable your own account')
@@ -1108,7 +1104,7 @@ def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Dep
 def update_user_permissions(uid:int, data:UserPermissionsIn, db:Session=Depends(get_db), actor:User=Depends(superadmin)):
     target=db.get(User,uid)
     if not target: raise HTTPException(404,'User not found')
-    if target.role not in ('admin','subsuperadmin'): raise HTTPException(400,'Permissions can only be assigned to administrator accounts')
+    if target.role != 'admin': raise HTTPException(400,'Permissions can only be assigned to administrator accounts')
     invalid=sorted(set(data.permissions)-ADMIN_PERMISSION_KEYS)
     if invalid: raise HTTPException(400,'Unknown permissions: '+', '.join(invalid))
     target.permissions=json.dumps(sorted(set(data.permissions)))
@@ -1121,7 +1117,7 @@ def reset_user_password(uid:int, data:dict, db:Session=Depends(get_db), actor:Us
     u=db.get(User,uid)
     password=data.get('password','')
     if not u: raise HTTPException(404,'User not found')
-    if actor.role != 'superadmin' and u.role in ('admin','superadmin','subsuperadmin'):
+    if actor.role != 'superadmin' and u.role in ('admin','superadmin'):
         raise HTTPException(403, 'You cannot reset this administrator password')
     if len(password)<10: raise HTTPException(400,'Password must be at least 10 characters')
     u.password_hash=hash_password(password); db.commit(); audit(db,actor,'user.password_reset','user',uid)
@@ -1133,7 +1129,7 @@ def delete_user(uid:int, db:Session=Depends(get_db), actor:User=Depends(admin)):
     u=db.get(User,uid)
     if not u: raise HTTPException(404,'User not found')
     if u.id==actor.id: raise HTTPException(400,'Cannot delete yourself')
-    if u.role == 'superadmin' or (actor.role != 'superadmin' and u.role in ('admin','subsuperadmin')):
+    if u.role == 'superadmin' or (actor.role != 'superadmin' and u.role == 'admin'):
         raise HTTPException(403, 'You cannot delete this administrator account')
     if not u.username.startswith(f'deleted_{u.id}_'):
         u.username=f'deleted_{u.id}_{u.username}'
@@ -1159,7 +1155,7 @@ def set_user_team(uid: int, data: dict, db: Session = Depends(get_db), actor: Us
     user = db.get(User, uid)
     if not user:
         raise HTTPException(404, 'User not found')
-    if actor.role != 'superadmin' and user.role in ('admin','superadmin','subsuperadmin'):
+    if actor.role != 'superadmin' and user.role in ('admin','superadmin'):
         raise HTTPException(403, 'You cannot change this administrator team')
     team_id = data.get('team_id')
     if team_id is not None and not db.get(Team, int(team_id)):
@@ -1256,7 +1252,7 @@ def set_telegram_account_owner(account_id: int, data: dict, db: Session = Depend
     if raw_owner not in (None, '', 0, '0'):
         if not owner or not owner.active or owner.role not in ('employee','chatting','finding','online_service'):
             raise HTTPException(400, 'Choose an active employee account (Chatting or Finding)')
-        if actor.role != 'superadmin' and owner.role in ('admin','subsuperadmin'):
+        if actor.role != 'superadmin' and owner.role == 'admin':
             raise HTTPException(403, 'Administrators cannot assign Telegram accounts to administrator accounts')
     account.assigned_user_id = owner.id if owner else None
     db.commit()
@@ -1988,7 +1984,7 @@ async def messages(cid:int, limit:int=200, before:int|None=None, after:int|None=
         'source_account_id': c.account_id if c.is_saved_messages else None,
         'direction':m.direction,
         'read_by_recipient':bool(getattr(m, 'read_by_recipient', False)),
-        'text':redact(m.body, hide_telegram_usernames=not c.is_saved_messages) if user.role not in ('admin','superadmin','subsuperadmin') else m.body,
+        'text':redact(m.body, hide_telegram_usernames=not c.is_saved_messages) if user.role not in ('admin','superadmin') else m.body,
         'sent_at':utc_iso(m.sent_at),
         'sender':m.sender_label,
         'media_available':bool((m.media_path and os.path.isfile(os.path.join(UPLOAD_ROOT,m.media_path))) or m.media_pending),
@@ -2375,7 +2371,7 @@ def get_tags(cid:int, db:Session=Depends(get_db), user:User=Depends(current_user
     c=db.get(Customer,cid)
     if not c or not can_access(db,user,cid): raise HTTPException(404,'Customer not found')
     q=db.query(Tag).filter(Tag.customer_id==cid)
-    if user.role not in ('admin','superadmin','subsuperadmin'):
+    if user.role not in ('admin','superadmin'):
         q=q.filter(((Tag.scope=='private') & (Tag.owner_user_id==user.id)) | ((Tag.scope=='team') & (Tag.team_id==user.team_id)) | (Tag.scope=='shared'))
     return [{'id':t.id,'key':t.key,'value':t.value,'scope':t.scope,'updated_at':t.updated_at.isoformat()} for t in q.all()]
 
@@ -2388,9 +2384,9 @@ def upsert_tag(cid:int,data:TagIn, db:Session=Depends(get_db), user:User=Depends
         raise HTTPException(403, 'Only an administrator can change the Business Label.')
     if data.key.strip() == 'Business Label' and len(data.value.strip()) > 80:
         raise HTTPException(400, 'Business Label must be 80 characters or fewer.')
-    if data.scope=='team' and not user.team_id and user.role not in ('admin','superadmin','subsuperadmin'): raise HTTPException(400,'Join a team before creating team tags')
-    if data.scope=='shared' and user.role not in ('admin','superadmin','subsuperadmin'): owner=None
-    elif user.role in ('admin','superadmin','subsuperadmin') and data.scope=='private': owner=None
+    if data.scope=='team' and not user.team_id and user.role not in ('admin','superadmin'): raise HTTPException(400,'Join a team before creating team tags')
+    if data.scope=='shared' and user.role not in ('admin','superadmin'): owner=None
+    elif user.role in ('admin','superadmin') and data.scope=='private': owner=None
     else: owner=user.id if data.scope=='private' else None
     team_id=user.team_id if data.scope=='team' else None
     tag=db.query(Tag).filter_by(customer_id=cid,scope=data.scope,owner_user_id=owner,team_id=team_id,key=data.key).first()
@@ -2402,7 +2398,7 @@ def upsert_tag(cid:int,data:TagIn, db:Session=Depends(get_db), user:User=Depends
 def delete_tag(tag_id:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
     tag=db.get(Tag,tag_id)
     if not tag: raise HTTPException(404,'Tag not found')
-    allowed=user.role in ('admin','superadmin','subsuperadmin') or (tag.scope=='private' and tag.owner_user_id==user.id) or (tag.scope=='team' and tag.team_id==user.team_id)
+    allowed=user.role in ('admin','superadmin') or (tag.scope=='private' and tag.owner_user_id==user.id) or (tag.scope=='team' and tag.team_id==user.team_id)
     if not allowed: raise HTTPException(403,'Cannot delete another employee private tag')
     db.delete(tag); db.commit(); audit(db,user,'tag.delete','tag',tag_id); return {'ok':True}
 
@@ -2411,8 +2407,7 @@ def _is_telegram_group_chat_id(value: str) -> bool:
     return bool(re.fullmatch(r'-\d{5,20}', str(value or '').strip()))
 
 @app.get('/api/admin/alerts/offline-config')
-def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User = Depends(admin)):
-    if actor.role != 'superadmin': require_permission(actor, 'alerts.manage')
+def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User = Depends(superadmin)):
     row = db.get(EmployeeAlertConfig, 1)
     configured_ids = []
     if row:
@@ -2426,8 +2421,7 @@ def get_employee_offline_alert_config(db: Session = Depends(get_db), actor: User
             'bot_token_configured': bool(row and row.bot_token_ciphertext)}
 
 @app.put('/api/admin/alerts/offline-config')
-def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session = Depends(get_db), actor: User = Depends(admin)):
-    if actor.role != 'superadmin': require_permission(actor, 'alerts.manage')
+def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session = Depends(get_db), actor: User = Depends(superadmin)):
     chat_ids = list(dict.fromkeys(str(v).strip() for v in data.chat_ids if str(v).strip()))
     if any(not _is_telegram_group_chat_id(value) for value in chat_ids):
         raise HTTPException(400, '离线通知只接受 Telegram 群组 Chat ID（负数）；员工个人 Telegram ID 请配置在右侧“员工 Telegram User ID 对照表”。')
@@ -2450,8 +2444,7 @@ def save_employee_offline_alert_config(data: EmployeeAlertConfigIn, db: Session 
     return {'ok': True, 'enabled': row.enabled, 'chat_ids': chat_ids, 'bot_token_configured': bool(row.bot_token_ciphertext)}
 
 @app.post('/api/admin/alerts/offline-test')
-async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User = Depends(admin)):
-    if actor.role != 'superadmin': require_permission(actor, 'alerts.manage')
+async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User = Depends(superadmin)):
     """Send one diagnostic message to configured group chats only."""
     import httpx
     row = db.get(EmployeeAlertConfig, 1)
@@ -2487,15 +2480,13 @@ async def test_employee_offline_alert(db: Session = Depends(get_db), actor: User
     return {'ok': all(item['ok'] for item in results), 'results': results}
 
 @app.get('/api/admin/attendance/config')
-def get_attendance_config(db: Session = Depends(get_db), actor: User = Depends(admin)):
-    if actor.role != 'superadmin': require_permission(actor, 'attendance.manage')
+def get_attendance_config(db: Session = Depends(get_db), actor: User = Depends(superadmin)):
     cfg = db.get(AttendanceBotConfig, 1)
     identities = db.query(EmployeeTelegramIdentity, User).join(User, User.id==EmployeeTelegramIdentity.user_id).order_by(User.username).all()
     return {'enabled': bool(cfg.enabled) if cfg else False, 'bot_id': cfg.bot_id if cfg else '', 'group_chat_id': cfg.group_chat_id if cfg else '', 'bot_token_configured': bool(cfg and cfg.bot_token_ciphertext), 'employees': [{'user_id':u.id,'username':u.username,'role':u.role,'telegram_user_id':ident.telegram_user_id} for ident,u in identities]}
 
 @app.put('/api/admin/attendance/config')
-def save_attendance_config(data: AttendanceBotConfigIn, db: Session = Depends(get_db), actor: User = Depends(admin)):
-    if actor.role != 'superadmin': require_permission(actor, 'attendance.manage')
+def save_attendance_config(data: AttendanceBotConfigIn, db: Session = Depends(get_db), actor: User = Depends(superadmin)):
     bot_id = (data.bot_id or '').strip()
     group_id = (data.group_chat_id or '').strip()
     token = (data.bot_token or '').strip()
