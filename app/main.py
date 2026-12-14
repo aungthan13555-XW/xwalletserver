@@ -1750,6 +1750,15 @@ def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
                 Customer.account_id.in_(account_ids)
             ))
         q = q.filter(or_(*employee_terms) if employee_terms else False)
+        if account_id is not None:
+            if account_id not in account_ids:
+                raise HTTPException(403, 'This Telegram account is not assigned to the selected employee')
+            q = q.filter(Customer.account_id == account_id)
+    elif user.role in ('superadmin', 'admin') and account_id is not None:
+        account = db.query(TgAccount).filter(TgAccount.id == account_id, TgAccount.status != 'deleted').first()
+        if not account:
+            raise HTTPException(404, 'Telegram account not found')
+        q = q.filter(Customer.account_id == account_id)
     elif user.role not in ('superadmin', 'admin'):
         # Employee inbox visibility must match can_access(): ordinary customers
         # require an active customer-level assignment. A bound Telegram account
