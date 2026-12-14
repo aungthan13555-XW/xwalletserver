@@ -713,12 +713,17 @@ async function renderInbox(){
   // Ignore stale inbox responses that started before the employee opened a chat.
   // Keep the red badge cleared until a genuinely newer message arrives.
   for(const item of customers){
-   const readCursor=readCursorByCustomer.get(Number(item.id));
-   if(readCursor!==undefined){
+   const customerId=Number(item.id);
+   const readCursor=readCursorByCustomer.get(customerId);
+   // An explicit server-side Mark as Unread must override this tab's stale
+   // local read cursor, otherwise the employee's next inbox poll hides it.
+   if(item.manual_unread){
+    readCursorByCustomer.delete(customerId);
+   }else if(readCursor!==undefined){
     if(Number(item.last_message_id||0)<=readCursor){
-     item.unread=0;item.manual_unread=false;
+     item.unread=0;
     }else{
-     readCursorByCustomer.delete(Number(item.id));
+     readCursorByCustomer.delete(customerId);
     }
    }
   }
@@ -2132,7 +2137,16 @@ async function sendXWAiMessage(){
  }catch(err){waiting.classList.add('error');waiting.textContent=err.message||'AI 客服暂时不可用，请稍后重试。';}
  finally{button.disabled=false;button.textContent='发送';const list=$('xw-ai-messages');if(list)list.scrollTop=list.scrollHeight;input?.focus();}
 }
-$('xw-ai-input')?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendXWAiMessage();}});
+// The main application script runs before the AI widget markup is parsed.
+ // Use delegated handling so the AI composer always receives Enter after it exists.
+ document.addEventListener('keydown',e=>{
+  if(e.target?.id!=='xw-ai-input')return;
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+   e.preventDefault();
+   e.stopPropagation();
+   if(!e.repeat)sendXWAiMessage();
+  }
+ });
 
 let xwPermissionSnapshot='';
 function xwPermissionSignature(data){return JSON.stringify({role:data?.role,permissions:[...(data?.permissions||[])].sort(),plan_tier:data?.plan_tier,expires_at:data?.expires_at,expired_locked:data?.expired_locked});}
