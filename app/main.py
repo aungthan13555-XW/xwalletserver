@@ -988,11 +988,11 @@ def list_users(db: Session = Depends(get_db), actor: User = Depends(admin)):
     if actor.role != 'superadmin':
         query = query.filter(User.role != 'superadmin')
     return [{'id':u.id,'public_id':u.public_id,'username':(u.username[len(f'deleted_{u.id}_'):] if u.username.startswith(f'deleted_{u.id}_') else u.username),'deleted':u.username.startswith(f'deleted_{u.id}_'),'role':u.role,'team_id':u.team_id,'active':u.active,'totp_enabled':u.totp_enabled,'created_at':u.created_at.isoformat(),'last_seen':u.last_seen.isoformat() if u.last_seen else None,'created_by_user_id':u.created_by_user_id,'permissions':user_permissions(u),
-             'telegram_account_limit':u.telegram_account_limit,'employee_account_limit':u.employee_account_limit,
-             'admin_account_limit':u.admin_account_limit,
-             'telegram_accounts_created':db.query(TgAccount).filter_by(created_by_user_id=u.id).count(),
-             'employees_created':db.query(User).filter(User.created_by_user_id==u.id,User.role.in_(['employee','chatting','finding','online_service'])).count(),
-             'admins_created':db.query(User).filter_by(created_by_user_id=u.id,role='admin').count()} for u in query.order_by(User.id).all()]
+             **({'telegram_account_limit':u.telegram_account_limit,'employee_account_limit':u.employee_account_limit,
+                 'admin_account_limit':u.admin_account_limit,
+                 'telegram_accounts_created':db.query(TgAccount).filter_by(created_by_user_id=u.id).count(),
+                 'employees_created':db.query(User).filter(User.created_by_user_id==u.id,User.role.in_(['employee','chatting','finding','online_service'])).count(),
+                 'admins_created':db.query(User).filter_by(created_by_user_id=u.id,role='admin').count()} if actor.role == 'superadmin' else {})} for u in query.order_by(User.id).all()]
 
 @app.post('/api/admin/users')
 def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), actor: User = Depends(admin)):
@@ -1017,20 +1017,24 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
     if data.role not in ('admin', 'employee', 'chatting', 'finding', 'online_service'):
         raise HTTPException(400, 'Role must be Administrator, Chatting, Finding, or Online Service')
     if data.role == 'admin':
-        if data.telegram_account_limit not in (5,10,15,20,30,50):
-            raise HTTPException(400, 'Telegram account quota must be 5, 10, 15, 20, 30, or 50.')
-        if data.employee_account_limit not in (5,20,50):
-            raise HTTPException(400, 'Employee account quota must be 5, 20, or 50.')
-        if data.admin_account_limit not in (1,5,0):
-            raise HTTPException(400, 'Admin account quota must be 1, 5, or unlimited (0).')
-        if actor.role != 'superadmin':
-            if data.telegram_account_limit > int(actor.telegram_account_limit or 0):
-                raise HTTPException(403, 'Cannot delegate a Telegram quota higher than your own.')
-            if data.employee_account_limit > int(actor.employee_account_limit or 0):
-                raise HTTPException(403, 'Cannot delegate an employee quota higher than your own.')
-            parent_admin_limit = int(actor.admin_account_limit or 0)
-            if parent_admin_limit != 0 and data.admin_account_limit > parent_admin_limit:
-                raise HTTPException(403, 'Cannot delegate an admin quota higher than your own.')
+        if actor.role == 'superadmin':
+            if data.telegram_account_limit not in (5,10,15,20,30,50):
+                raise HTTPException(400, 'Telegram account quota must be 5, 10, 15, 20, 30, or 50.')
+            if data.employee_account_limit not in (5,20,50):
+                raise HTTPException(400, 'Employee account quota must be 5, 20, or 50.')
+            if data.admin_account_limit not in (1,5,0):
+                raise HTTPException(400, 'Admin account quota must be 1, 5, or unlimited (0).')
+            assigned_telegram_limit = data.telegram_account_limit
+            assigned_employee_limit = data.employee_account_limit
+            assigned_admin_limit = data.admin_account_limit
+        else:
+            # Delegated administrators cannot view or configure quota controls.
+            # New child administrators inherit the creator's limits.
+            assigned_telegram_limit = int(actor.telegram_account_limit or 0)
+            assigned_employee_limit = int(actor.employee_account_limit or 0)
+            assigned_admin_limit = int(actor.admin_account_limit or 0)
+    else:
+        assigned_telegram_limit = assigned_employee_limit = assigned_admin_limit = 0
     if len(data.password) < 10:
         raise HTTPException(400, 'Password must be at least 10 characters')
     if len(data.password.encode('utf-8')) > 72:
@@ -1053,9 +1057,9 @@ def create_user(data: UserIn, request: Request, db: Session = Depends(get_db), a
                  password_hash=hash_password(data.password), role=data.role,
                  team_id=resolved_team_id, created_by_user_id=actor.id, active=True,
                  permissions=json.dumps(sorted({p for p in data.permissions if p in ADMIN_PERMISSION_KEYS}) if data.role == 'admin' else []),
-                  telegram_account_limit=(data.telegram_account_limit if data.role == 'admin' else 0),
-                  employee_account_limit=(data.employee_account_limit if data.role == 'admin' else 0),
-                  admin_account_limit=(data.admin_account_limit if data.role == 'admin' else 0))
+                  telegram_account_limit=assigned_telegram_limit,
+                  employee_account_limit=assigned_employee_limit,
+                  admin_account_limit=assigned_admin_limit)
         db.add(u)
         db.flush()
         db.commit()
@@ -2240,26 +2244,6 @@ async def upload_customer_media(cid:int, file:UploadFile=File(...), caption:str=
         try: os.remove(full)
         except OSError: pass
         raise HTTPException(502,'Telegram media send failed: '+str(exc)[:240])
-
-
-@app.post('/api/messages/{mid}/reaction')
-async def react_to_chat_message(mid:int, data:dict, db:Session=Depends(get_db), user:User=Depends(current_user)):
-    msg=db.get(Message,mid)
-    if not msg or not can_access(db,user,msg.customer_id):
-        raise HTTPException(404,'Message not found')
-    emoji=str(data.get('emoji') or '').strip()
-    if not emoji or len(emoji)>16:
-        raise HTTPException(400,'Choose one valid emoji reaction.')
-    customer=db.get(Customer,msg.customer_id)
-    if not customer or not msg.telegram_message_id or not str(msg.telegram_message_id).isdigit():
-        raise HTTPException(409,'Telegram message reference is unavailable.')
-    account_id, peer_id, telegram_message_id = customer.account_id, customer.telegram_peer_id, int(msg.telegram_message_id)
-    db.close()
-    try:
-        await tg.send_reaction(account_id, peer_id, telegram_message_id, emoji)
-    except Exception as exc:
-        raise HTTPException(502,'Telegram reaction failed: '+str(exc)[:220])
-    return {'ok':True,'emoji':emoji}
 
 
 @app.post('/api/messages/{mid}/forward')

@@ -1325,15 +1325,3 @@ async def close_clients():
     _pending.clear()
 
 
-async def send_reaction(account_id: int, peer_id: str, telegram_message_id: int, emoji: str):
-    client = _clients.get(account_id)
-    if not client or not client.is_connected():
-        raise RuntimeError('Telegram account is offline; reconnect from admin panel')
-    async with _account_send_semaphore(account_id):
-        peer = await client.get_input_entity(int(peer_id))
-        return await client(functions.messages.SendReactionRequest(
-            peer=peer, msg_id=int(telegram_message_id),
-            reaction=[types.ReactionEmoji(emoticon=emoji)]
-        ))
-
-

@@ -1,23 +1,15 @@
-# X-Wallet v7.9.23 — reaction persistence and administrator access fix
+# X-WALLET v7.9.23 — targeted follow-up
 
-Based only on the uploaded X-Wallet v7.9.22 archive.
+Base: XWALLET_v7.9.22_REBUILT_FROM_V7.9.21_SCOPED_REACTIONS_ADMIN_QUOTAS.zip
 
-## Targeted fixes
-- Persist the selected message reaction key on the message row after Telegram confirms the reaction.
-- Return the saved reaction with chat history and render it immediately using inline SVG, avoiding emoji/encoding glyphs in the workbench.
-- Keep Telegram synchronization through the existing Telegram reaction API.
-- Allow delegated `admin` users to open the Admin workspace; keep the Channels workspace superadmin-only.
-- After account creation, wait for any in-flight admin refresh and perform a fresh reload so newly created administrator accounts appear in the account list.
+Requested changes only:
+1. Removed the SVG/emoji message-reaction feature from the chat UI, including the right-click reaction trigger, picker markup, reaction JavaScript, backend reaction endpoint, and Telegram service reaction sender.
+2. Made the three administrator quota controls visible only to the Super Admin while creating an Administrator account.
+3. Hid quota details from non-Super-Admin admin-user list responses and UI.
+4. When a delegated Administrator creates a child Administrator, quota values are inherited from the creator; they are not user-configurable and are not exposed in that Administrator's interface.
 
-## Database safety
-- Added only an additive `messages.reaction_key` column migration with an empty default. Existing message rows and all other database records remain intact.
-
-## Files changed
-- `app/main.py`
-- `app/models.py`
-- `static/index.html`
-- `PATCH_NOTES_v7.9.23.md`
-
-## Validation
-- Python syntax compilation and embedded JavaScript syntax validation are run on this archive.
-- Live Railway, PostgreSQL, browser, and Telegram integration tests are not available in this environment.
+Validation:
+- Python compile checks passed.
+- Inline JavaScript syntax check passed.
+- ZIP integrity check passed.
+- No Railway runtime or Telegram live test was performed.
