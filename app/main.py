@@ -909,52 +909,113 @@ class AISupportChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict] = Field(default_factory=list, max_length=12)
 
+
+def xwallet_free_support_reply(message: str, history=None) -> str:
+    """Local FAQ/intent matcher. Works without API keys or paid model calls."""
+    raw = str(message or "").strip()
+    q = raw.lower()
+    zh = bool(re.search(r"[\u3400-\u9fff]", raw))
+    def answer(en, cn):
+        return cn if zh else en
+
+    # Resolve short follow-ups using the previous user question.
+    previous = ""
+    for item in reversed(history or []):
+        if isinstance(item, dict) and item.get("role") == "user":
+            previous = str(item.get("content") or "").strip()
+            if previous:
+                break
+    intent = q
+    if previous and len(raw) <= 18 and re.search(r"(那|然后|怎么|如何|what about|and then|how about|why|then)", q):
+        intent = (previous + " " + q).lower()
+
+    if re.search(r"(starter|professional|enterprise|套餐|等级|plan|tier|升级|upgrade|价格|多少钱|monthly|月租)", intent):
+        return answer(
+            "X-WALLET has three standard plans. The upgrade-center plan cards show: STARTER $100/month (5 Telegram accounts, 5 employee accounts, 1 administrator); PROFESSIONAL $200/month (20 Telegram accounts, 20 employee accounts, 5 administrators); ENTERPRISE $500/month (50 Telegram accounts, 50 employee accounts, unlimited administrators). The Super Admin can customize limits, so the actual quotas shown for your account and in Employee Accounts take priority. To request an upgrade, open the Plan Upgrade Center and contact the Super Admin.",
+            "X-WALLET 有三种标准套餐。升级中心套餐卡片显示：STARTER $100/月（Telegram 账号 5 个、员工账号 5 个、管理员账号 1 个）；PROFESSIONAL $200/月（Telegram 账号 20 个、员工账号 20 个、管理员账号 5 个）；ENTERPRISE $500/月（Telegram 账号 50 个、员工账号 50 个、管理员账号不限）。超级管理员可以单独调整额度，因此请以当前账号和员工账号列表显示的实际额度为准。需要升级时，请打开套餐升级中心联系超级管理员。"
+        )
+    if re.search(r"(创建.*(员工|管理员|账号)|create.*(employee|admin|account)|new user|new employee|new admin|员工.*创建|管理员.*创建)", intent):
+        return answer(
+            "Open Admin Dashboard → Create Employee / Administrator. Enter a username and an initial password of at least 10 characters, choose the role and team, then create the account. Creating an Administrator may also require permissions, plan tier, account quotas and login expiry. The roles and limits you can assign depend on the permissions granted by the Super Admin.",
+            "进入管理后台 → 创建员工 / 管理员。填写用户名和至少 10 位的初始密码，选择角色及团队，然后创建账号。创建管理员时还可能需要设置权限、套餐等级、账号额度和登录有效期。你能创建哪些角色及额度，取决于超级管理员授予你的权限。"
+        )
+    if re.search(r"(telegram|电报).*(绑定|连接|授权|验证码|手机号)|(绑定|连接|授权).*(telegram|电报)|connect.*telegram|telegram.*(connect|bind|login)", intent):
+        return answer(
+            "Open Admin Dashboard → Connect Telegram Personal Account. Optionally select an employee to bind, enter the phone number in international format, request the verification code, then enter the Telegram code. If Telegram two-step verification is enabled, enter that password too. Complete authorization and check Telegram Connected Accounts. Never share Telegram login codes or 2FA passwords.",
+            "进入管理后台 → 连接 Telegram 个人账号。可以选择要绑定的员工（可选），输入带国际区号的手机号，点击发送验证码，再输入 Telegram 验证码。如果开启了 Telegram 两步验证，还需要输入两步验证密码。完成授权后，在 Telegram 连接账号列表确认状态。不要把验证码或两步验证密码告诉任何人。"
+        )
+    if re.search(r"(创建.*团队|团队.*创建|create.*team|team.*create|团队管理)", intent):
+        return answer(
+            "Open Admin Dashboard → Create Team / Team Management. Enter the team name and click Create Team. When creating an employee, select the team in the team selector. You can also use Change Team in Employee Accounts if your permissions allow it.",
+            "进入管理后台 → 创建团队 / 团队管理，输入团队名称并点击创建团队。创建员工时，在团队下拉框选择所属团队。也可以在员工账号列表使用 Change Team 调整团队，但需要相应权限。"
+        )
+    if re.search(r"(离线通知|offline.*(alert|notification)|员工.*离线|通知.*bot)", intent):
+        return answer(
+            "Open Admin Dashboard → Telegram Employee Offline Notifications. Configure the notification Bot Token and destination group Chat ID, enable offline alerts and save. Fill in the employee Telegram User ID mapping as requested, then use Send Test Notification. This feature may be unavailable on STARTER; check the plan lock on your dashboard. Keep Bot Tokens private.",
+            "进入管理后台 → Telegram 员工离线通知。填写通知 Bot Token 和接收群组 Chat ID，开启离线通知并保存。按照页面要求填写员工 Telegram User ID 对照表，然后点击发送测试通知。STARTER 套餐可能不开放此功能，请查看管理后台的套餐限制提示。Bot Token 必须保密。"
+        )
+    if re.search(r"(打卡|attendance|clock.?in|clock.?out|check.?in)", intent):
+        return answer(
+            "Open Admin Dashboard → Telegram Employee Attendance Management. Configure the external attendance Bot, attendance group Chat ID and employee Telegram User ID mapping. Enable external attendance event reception and save. The external attendance Bot must send events to X-WALLET. Attendance records are available in statistics when your account has the required permission.",
+            "进入管理后台 → Telegram 员工打卡管理。配置外部打卡 Bot、打卡群 Chat ID 和员工 Telegram User ID 对照表，开启外部打卡事件接收并保存。外部打卡 Bot 必须将事件发送到 X-WALLET。拥有相应权限的账号可以在统计区域查看打卡记录。"
+        )
+    if re.search(r"(权限|permission|role|授权|设置权限|管理员.*功能)", intent):
+        return answer(
+            "Open Employee Accounts and use Set Permissions on the relevant administrator row, if your account has that action. Select allowed capabilities, plan tier and login validity, then save. Server-side permissions remain authoritative. If the action is missing or denied, your permission scope or creator relationship may not allow it; ask the Super Admin to review.",
+            "进入员工账号列表，在对应管理员账号上点击「设置权限」（如果当前账号有此操作权限）。选择允许的功能、套餐等级和登录有效期，然后保存。实际权限由服务器端验证。如果看不到该按钮或操作被拒绝，可能是你的权限范围或创建者关系不允许，请联系超级管理员检查。"
+        )
+    if re.search(r"(2fa|two.?factor|两步验证|双重验证|验证器|authenticator)", intent):
+        return answer(
+            "For your own account, use 2FA Security Settings in the top navigation. For an employee or subordinate administrator, use Set up 2FA, Rebind 2FA or Reset 2FA in Employee Accounts if your permission scope allows it. Never share authenticator codes or recovery secrets.",
+            "设置自己的 2FA，请点击顶部的「2FA 安全设置」。管理员或员工账号可在员工账号列表使用 Set up 2FA、Rebind 2FA 或 Reset 2FA，但必须拥有相应权限。不要向客服提供动态验证码或恢复密钥。"
+        )
+    if re.search(r"(员工账号|employee account|user list|账号列表|禁用|恢复登录|reset password|重置密码|change team|删除账号|login link)", intent):
+        return answer(
+            "Open Admin Dashboard → Employee Accounts. Depending on your permissions and account type, actions can include Disable/Restore Login, Reset Password, Change Team, Set up/Rebind/Reset 2FA, Set Permissions, Delete Account and Login Link. Some actions are unavailable outside your management scope. Check this list for each account's role, status, plan and expiry.",
+            "进入管理后台 → 员工账号。根据权限和账号类型，可使用禁用/恢复登录、Reset Password、Change Team、Set up/Rebind/Reset 2FA、设置权限、删除账号和 Login Link 等操作。超出管理范围的账号不会开放相应操作。可以在列表查看账号角色、状态、套餐和有效期。"
+        )
+    if re.search(r"(客户分配|分配客户|assign.*customer|customer.*assign|转交客户|取消分配)", intent):
+        return answer(
+            "Manage customer assignments from the Admin Dashboard customer/Telegram workspace area. Select the customer and target employee, then use the assign or unassign action available to your account. Employees see only customers assigned to them. Access after reassignment follows the current assignment and administrator permissions.",
+            "客户分配在管理后台的客户 / Telegram 工作区管理区域进行。选择客户和目标员工，然后使用当前账号可见的分配或取消分配操作。员工只能看到分配给自己的客户。重新分配后的访问权限按照当前分配关系和管理员权限执行。"
+        )
+    if re.search(r"(统计|在线|online|statistics|stats|工作统计|接待人数)", intent):
+        return answer(
+            "The Admin Dashboard service overview shows daily receptions, conversations in progress, online employees and attendance counts. Employee Personal Work Statistics shows an individual after you select an employee; selecting All Employees shows the aggregate. Visibility depends on stats.view permission and plan access.",
+            "管理后台「服务概览」显示今日接待人数、处理中会话数、在线员工数和打卡次数。「员工个人工作统计」选择员工可查看个人数据，选择全部员工可查看汇总。能否查看取决于 stats.view 权限及套餐开放情况。"
+        )
+    if re.search(r"(有效期|到期|expiry|expire|validity|登录.*期限)", intent):
+        return answer(
+            "Configure an administrator's login validity in the Set Permissions dialog: choose a validity period or enter a specific expiry date/time, then save. The Employee Accounts list displays the recorded expiry. If the account is expiry-locked or you cannot edit the date, ask the Super Admin.",
+            "管理员登录有效期在「设置权限」窗口中配置：选择有效期限，或填写指定到期日期和时间，然后保存。员工账号列表会显示记录的到期时间。如果账号已因到期锁定，或你无法修改日期，请联系超级管理员。"
+        )
+    if re.search(r"(额度|quota|limit|剩余.*个|还能创建|telegram.*count|employee.*count|admin.*count)", intent):
+        return answer(
+            "Standard quotas are shown in the Plan Upgrade Center, but the Super Admin can customize each administrator's Telegram, employee and administrator account limits. Check the usage indicators and Employee Accounts list for your effective limits. I cannot read your live remaining quota from this chat, so I will not guess a remaining count.",
+            "标准额度可在套餐升级中心查看，但超级管理员可以单独调整每个管理员的 Telegram、员工和管理员账号上限。请查看当前账号的使用量指标及员工账号列表确认实际额度。我无法从这段客服对话读取实时剩余额度，因此不会猜测具体数量。"
+        )
+    if re.search(r"(hello|hi|你好|您好|在吗|help|帮助|能做什么)", q):
+        return answer(
+            "Hello! I'm the X-WALLET free support assistant. I can explain plans and quotas, creating employee/admin accounts, Telegram connections, team management, offline notifications, attendance, permissions, 2FA, customer assignment and dashboard statistics. Ask a specific question and I'll guide you through it.",
+            "你好！我是 X-WALLET 免费客服助手，可以解答套餐与额度、创建员工/管理员、绑定 Telegram、创建团队、离线通知、员工打卡、权限设置、2FA、客户分配和管理后台统计。你可以直接提出具体问题，我会按步骤说明。"
+        )
+    return answer(
+        "I can help with X-WALLET plans and quotas, creating employee/admin accounts, connecting Telegram accounts, creating teams, offline notifications, attendance, permissions, 2FA, customer assignment and dashboard statistics. Tell me the feature name or describe the screen you're using. For live quota, account status or a specific permission decision, check Employee Accounts or ask the Super Admin.",
+        "我可以解答 X-WALLET 套餐与额度、创建员工/管理员、绑定 Telegram、创建团队、离线通知、员工打卡、权限设置、2FA、客户分配及管理后台统计。请告诉我功能名称或描述你当前的页面。实时额度、账号状态和具体权限请在员工账号列表查看，或联系超级管理员确认。"
+    )
+
+
 @app.post('/api/ai-support/chat')
 async def ai_support_chat(data: AISupportChatIn, user: User = Depends(current_user)):
     if user.role != 'admin':
         raise HTTPException(403, 'AI Customer Service is available to Administrator accounts only.')
-    if not settings.openai_api_key:
-        raise HTTPException(503, 'AI 客服尚未配置。请超级管理员在 Railway Variables 中配置 OPENAI_API_KEY 后重新部署。')
-    system_prompt = """你是 X-WALLET 平台内置的 AI 客服，服务对象是 Administrator 管理员。请使用用户提问的语言回答（中文问题用简体中文，英文问题用英文），语气专业、清楚、简洁。你只回答 X-WALLET 平台功能、套餐、额度、账号、团队、Telegram 连接、客户分配、离线通知、打卡、权限、2FA、员工管理、统计和管理后台操作问题。
-
-平台功能说明：
-- 套餐等级：STARTER、PROFESSIONAL、ENTERPRISE。套餐决定可绑定 Telegram 个人账号数、员工账号数、可创建管理员账号数，以及部分高级功能权限。实际额度以管理员账号页面显示的当前套餐额度为准，不要编造套餐价格或额度；不同账号可由超级管理员单独配置额度。
-- 创建员工/管理员：管理后台的“创建员工 / 管理员”区域填写用户名、至少 10 位初始密码、选择角色和团队，然后创建账号。创建管理员时可配置其权限、Telegram 账号额度、员工账号额度、管理员账号额度、套餐等级及登录有效期；管理员能创建哪些角色取决于超级管理员授予的权限。
-- Telegram 绑定：在“连接 Telegram 个人账号”区域选择绑定员工（可选），填写国际格式手机号，发送验证码，输入 Telegram 验证码；若启用 Telegram 两步验证，再输入 2FA 密码并完成授权。随后可在 Telegram 连接账号列表管理绑定关系。
-- 团队：在“创建团队 / 团队管理”输入团队名称并创建；创建员工时选择团队，或在员工账号列表用 Change Team 修改团队。
-- 员工离线通知：在“Telegram 员工离线通知”区域配置 Bot Token 和接收群组 Chat ID，开启离线通知并保存；员工 Telegram User ID 对照表及检测时间规则按页面说明配置。可使用发送测试通知验证设置。STARTER 套餐可能不包含该功能，需按页面提示升级。
-- 员工打卡：在“Telegram 员工打卡管理”配置外部 Bot 信息、打卡群 Chat ID、员工 Telegram User ID 对照表，并启用外部打卡事件接收；外部打卡 Bot 服务负责推送事件。
-- 员工账号管理：员工账号列表提供禁用/恢复登录、重置密码、Change Team、设置/重置 2FA、删除账号、Login Link 等操作；对其他管理员的权限设置和可管理范围受创建关系及权限限制。
-- 管理员权限：超级管理员可在员工账号列表点击“设置权限”，配置管理员权限、套餐等级和登录有效期。保存后权限由服务器端验证；如果按钮或功能不可见，检查账号当前权限及套餐。
-- 客户与会话：管理员可查看有权限访问的 Telegram 账号及客户资料，并按权限进行客户分配、取消分配、同步客户。员工聊天工作台只显示其被分配的客户。
-- 统计：管理后台服务概览、员工个人工作统计、在线状态、打卡记录等功能受 stats.view 权限及套餐限制。
-- 安全：管理员可设置个人 2FA；超级管理员/有相应权限的管理员可管理员工 2FA。不要要求用户把密码、Telegram 验证码、Bot Token、API 密钥或 Session 发给你。
-
-回答规则：按步骤说明具体菜单和操作；如果用户问到当前账号的确切剩余额度、套餐到期时间或某项功能是否已授权，而你无法读取该账号实时数据，就明确说明需要查看管理后台的员工账号列表或联系超级管理员，不要猜测。不要声称你已替用户执行任何操作。对于未在说明中确认的功能，坦诚表示需要超级管理员核实。"""
     history = []
     for item in data.history[-10:]:
         if isinstance(item, dict) and item.get('role') in ('user', 'assistant') and isinstance(item.get('content'), str):
-            history.append({'role': item['role'], 'content': item['content'][:3000]})
-    messages = [{'role': 'system', 'content': system_prompt}, *history, {'role': 'user', 'content': data.message}]
-    try:
-        import httpx
-        async with httpx.AsyncClient(timeout=45) as client:
-            response = await client.post(
-                'https://api.openai.com/v1/chat/completions',
-                headers={'Authorization': f'Bearer {settings.openai_api_key}', 'Content-Type': 'application/json'},
-                json={'model': 'gpt-4o-mini', 'messages': messages, 'temperature': 0.2, 'max_tokens': 900}
-            )
-        if response.status_code >= 400:
-            raise HTTPException(502, 'AI 客服暂时无法连接，请稍后重试或联系超级管理员。')
-        payload = response.json()
-        answer = payload.get('choices', [{}])[0].get('message', {}).get('content', '').strip()
-        if not answer:
-            raise HTTPException(502, 'AI 客服暂时没有返回内容，请稍后重试。')
-        return {'answer': answer}
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(502, 'AI 客服暂时不可用，请稍后重试。')
+            history.append({'role': item['role'], 'content': item['content'][:1000]})
+    # Local FAQ/intent engine: no API key, external model, or paid API call.
+    return {'answer': xwallet_free_support_reply(data.message, history), 'mode': 'free_knowledge_base'}
+
 
 @app.get('/api/login-brand/{username}')
 def login_brand(username: str, db: Session = Depends(get_db)):
