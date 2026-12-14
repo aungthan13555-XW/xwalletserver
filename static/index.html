@@ -2141,8 +2141,11 @@ function applyXWLivePermissions(){
  const allowed=(...keys)=>keys.some(k=>hasPermission(k));
  const setCard=(selector,visible)=>{const node=$(selector);if(node)(node.closest('.card')||node).classList.toggle('permission-hidden',!visible);};
  setCard('employee-ip-security',me.role==='superadmin');
- setCard('offline-alert-card',me.role==='superadmin'||(me.plan_tier||'PROFESSIONAL').toUpperCase()!=='STARTER');
- setCard('attendance-bot-card',me.role==='superadmin'||(me.plan_tier||'PROFESSIONAL').toUpperCase()!=='STARTER');
+ // Keep plan-restricted feature cards visible for administrators.
+ // applyAdminPlanFeatureLocks() adds the upgrade overlay for STARTER and
+ // removes it automatically after the Super Admin upgrades the plan.
+ setCard('offline-alert-card',true);
+ setCard('attendance-bot-card',true);
  setCard('staff-monitor-rows',allowed('stats.view'));
  setCard('users',allowed('users.create_employee','users.create_admin','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa'));
  setCard('accounts',allowed('telegram.connect','telegram.sync','customers.assign'));
