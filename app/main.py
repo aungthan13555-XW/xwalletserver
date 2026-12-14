@@ -530,7 +530,11 @@ class UserIn(BaseModel):
     admin_validity: str | None = None
     admin_expires_at: str | None = None
     admin_plan_tier: str | None = None
-class UserPermissionsIn(BaseModel): permissions: list[str] = Field(default_factory=list)
+class UserPermissionsIn(BaseModel):
+    permissions: list[str] = Field(default_factory=list)
+    admin_validity: str | None = None
+    admin_expires_at: str | None = None
+    admin_plan_tier: str | None = None
 class TeamIn(BaseModel): name: str
 class PhoneIn(BaseModel): phone: str
 class CodeIn(BaseModel): phone_code_hash: str; code: str; password: str | None = None
@@ -1185,7 +1189,9 @@ def update_user(uid:int, active:bool, db:Session=Depends(get_db), actor:User=Dep
         if actor.role != 'superadmin':
             raise HTTPException(403, 'Only Super Admin can restore an expired administrator account.')
         u.expired_locked = False
-        u.expires_at = None
+        # Preserve a renewed future expiry date configured in the permissions editor.
+        if not u.expires_at or _aware_utc(u.expires_at) <= datetime.now(timezone.utc):
+            u.expires_at = None
     if not active:
         for session in db.query(PresenceSession).filter_by(user_id=u.id, is_active=True).all():
             session.is_active=False; session.logout_at=datetime.now(timezone.utc)
@@ -1199,8 +1205,17 @@ def update_user_permissions(uid:int, data:UserPermissionsIn, db:Session=Depends(
     invalid=sorted(set(data.permissions)-ADMIN_PERMISSION_KEYS)
     if invalid: raise HTTPException(400,'Unknown permissions: '+', '.join(invalid))
     target.permissions=json.dumps(sorted(set(data.permissions)))
+    if data.admin_plan_tier is not None:
+        tier = str(data.admin_plan_tier).upper().strip()
+        if tier not in ('STARTER', 'PROFESSIONAL', 'ENTERPRISE'):
+            raise HTTPException(400, '请选择有效的管理员套餐等级。')
+        target.plan_tier = tier
+    if data.admin_validity is not None or data.admin_expires_at is not None:
+        target.expires_at = _admin_expiry_from_input(data.admin_validity or '1m', data.admin_expires_at)
+        # Renewal changes the deadline but does not silently restore a locked/disabled account.
+        # Super Admin must still use the explicit Restore Account action.
     db.commit(); audit(db,actor,'user.permissions_update','user',uid,','.join(sorted(set(data.permissions))))
-    return {'ok':True,'permissions':user_permissions(target)}
+    return {'ok':True,'permissions':user_permissions(target),'plan_tier':target.plan_tier or 'PROFESSIONAL','expires_at':target.expires_at.isoformat() if target.expires_at else None,'active':bool(target.active)}
 
 @app.post('/api/admin/users/{uid}/password')
 def reset_user_password(uid:int, data:dict, db:Session=Depends(get_db), actor:User=Depends(admin)):
@@ -2081,7 +2096,7 @@ async def messages(cid:int, limit:int=200, before:int|None=None, after:int|None=
     return [{
         'id':m.id,
         'can_delete':m.direction == 'out',
-        'source_account_id': c.account_id if c.is_saved_messages else None,
+        'source_account_id': c.account_id,
         'direction':m.direction,
         'read_by_recipient':bool(getattr(m, 'read_by_recipient', False)),
         'text':redact(m.body, hide_telegram_usernames=not c.is_saved_messages) if user.role not in ('admin','superadmin') else m.body,

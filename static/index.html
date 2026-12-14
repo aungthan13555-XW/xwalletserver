@@ -485,10 +485,10 @@ function handleForcedLogout(reason){
   ? 'Your account is now signed in on another device. This session has been signed out.'
   : (reason==='expired'?'管理员账号有效期已结束，系统已强制退出。请联系超级管理员恢复账号。':'Your account is currently disabled. Please contact your administrator.');
  showModal('Session ended',message,true);
+ $('modal-cancel').classList.add('hidden');
+ $('modal-confirm').classList.remove('hidden');
  $('modal-confirm').textContent='Return to login';
  $('modal-confirm').onclick=()=>{location.reload()};
- $('modal-cancel').textContent='Return to login';
- $('modal-cancel').onclick=()=>{location.reload()};
 }
 async function refreshSessionIfNeeded(force=false){
  if(!token)return;
@@ -834,7 +834,7 @@ async function refreshActiveReadReceipts(customerId){
  }
 }
 async function renderMessageList(ms){
- $('messages').innerHTML=ms.map(m=>`<div class="bubble ${m.direction==='out'?'out':''}" data-message-id="${m.id}"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${renderTelegramText(m.text||'',m.source_account_id,savedMessagesGroupMode)}</div><div id="media-${m.id}"></div><small class="muted">${formatMyanmar(m.sent_at)} · ${esc(m.sender||'')}${m.direction==='out'?` <span class="telegram-read-checks" title="${m.read_by_recipient?'Read by recipient':'Sent'}">${m.read_by_recipient?'✓✓':'✓'}</span>`:''}</small>${m.direction==='out'?'<div class="chat-tools"><button class="chat-action-pill" onclick="forwardMessage('+m.id+')">↗ Forward</button><button class="chat-action-pill" onclick="deleteMessageForMe('+m.id+')">Delete for me</button><button class="chat-action-pill" onclick="deleteMessageForEveryone('+m.id+')">Delete for everyone</button></div>':''}</div>`).join('');
+ $('messages').innerHTML=ms.map(m=>`<div class="bubble ${m.direction==='out'?'out':''}" data-message-id="${m.id}"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${renderTelegramText(m.text||'',m.source_account_id,true)}</div><div id="media-${m.id}"></div><small class="muted">${formatMyanmar(m.sent_at)} · ${esc(m.sender||'')}${m.direction==='out'?` <span class="telegram-read-checks" title="${m.read_by_recipient?'Read by recipient':'Sent'}">${m.read_by_recipient?'✓✓':'✓'}</span>`:''}</small>${m.direction==='out'?'<div class="chat-tools"><button class="chat-action-pill" onclick="forwardMessage('+m.id+')">↗ Forward</button><button class="chat-action-pill" onclick="deleteMessageForMe('+m.id+')">Delete for me</button><button class="chat-action-pill" onclick="deleteMessageForEveryone('+m.id+')">Delete for everyone</button></div>':''}</div>`).join('');
  $('messages').scrollTop=$('messages').scrollHeight;
  // Reuse media object URLs across customer clicks; never re-download the same file
  // merely because the text conversation was re-rendered.
@@ -1378,7 +1378,30 @@ function updateNewRolePermissions(){
  if(teamSelect){const expected={chatting:'chatting',finding:'finding',online_service:'online service',admin:'admin'}[role];const match=[...teamSelect.options].find(o=>o.value&&o.value!=='auto'&&o.value!=='none'&&o.textContent.trim().toLowerCase()===expected);teamSelect.value=match?match.value:'auto';}
  updateAdminExpiryPreview();
 }
-async function editAdminPermissions(id,username,current){if(!me||me.role!=='superadmin')return;const keys=['users.create_employee','users.create_admin','teams.manage','telegram.connect','telegram.sync','customers.assign','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa','stats.view'];const labels=['创建员工','创建管理员','创建团队 / 团队管理','连接 Telegram 个人账号','同步 Telegram 客户','分配 / 取消分配客户','禁用 / 恢复员工账号','删除员工账号','重置员工密码','修改员工团队','管理员工 2FA','查看员工统计'];const html='<div class="permission-box">'+keys.map((k,i)=>`<label><input type="checkbox" class="edit-permission" value="${k}" ${current.includes(k)?'checked':''}>${labels[i]}</label>`).join('')+'</div>';showModal('设置管理员权限',`为 ${username} 选择允许使用的功能。未勾选的功能会在后端拒绝访问。`,false,html);$('modal-confirm').textContent='保存权限';$('modal-confirm').onclick=async()=>{const permissions=Array.from(document.querySelectorAll('.edit-permission:checked')).map(x=>x.value);try{await api('/admin/users/'+id+'/permissions',{method:'PUT',body:JSON.stringify({permissions})});showModal('权限已更新',username+' 的管理员权限已保存。');loadAdmin().catch(err=>console.warn('Admin panel refresh failed:',err))}catch(e){showModal('保存权限失败',e.message,true)}};}
+async function editAdminPermissions(id,username,current){
+ if(!me||me.role!=='superadmin')return;
+ const row=(window.xwalletAdminUsers||[]).find(u=>Number(u.id)===Number(id))||{};
+ const keys=['users.create_employee','users.create_admin','teams.manage','telegram.connect','telegram.sync','customers.assign','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa','stats.view'];
+ const labels=['创建员工','创建管理员','创建团队 / 团队管理','连接 Telegram 个人账号','同步 Telegram 客户','分配 / 取消分配客户','禁用 / 恢复员工账号','删除员工账号','重置员工密码','修改员工团队','管理员工 2FA','查看员工统计'];
+ const tier=row.plan_tier||'PROFESSIONAL';
+ const dateValue=row.expires_at?(()=>{const d=new Date(row.expires_at);return Number.isNaN(d.getTime())?'':new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)})():'';
+ const html=`<div class="permission-box">${keys.map((k,i)=>`<label><input type="checkbox" class="edit-permission" value="${k}" ${current.includes(k)?'checked':''}>${labels[i]}</label>`).join('')}</div>
+ <div class="admin-expiry-box"><b>管理员套餐等级</b><label>套餐等级<select id="edit-admin-tier"><option value="STARTER" ${tier==='STARTER'?'selected':''}>基础版 · STARTER</option><option value="PROFESSIONAL" ${tier==='PROFESSIONAL'?'selected':''}>专业版 · PROFESSIONAL</option><option value="ENTERPRISE" ${tier==='ENTERPRISE'?'selected':''}>企业版 · ENTERPRISE</option></select></label>
+ <b>更新登录有效日期</b><label>有效期限<select id="edit-admin-validity"><option value="10s">10 秒（测试）</option><option value="1d">1 天</option><option value="7d">7 天</option><option value="1m" selected>1 个月</option><option value="3m">3 个月</option><option value="6m">6 个月</option><option value="1y">1 年</option></select></label>
+ <label>指定到期日期和时间（填写后优先）<input id="edit-admin-expires-at" type="datetime-local" value="${dateValue}"></label>
+ <div class="expiry-preview">保存后立即更新套餐权限及登录有效期。到期后管理员会被强制退出；恢复账号需由超级管理员操作。</div></div>`;
+ showModal('设置管理员权限',`为 ${username} 更新功能权限、套餐等级和登录有效日期。`,false,html);
+ $('modal-confirm').textContent='保存权限';
+ $('modal-confirm').onclick=async()=>{
+  const permissions=Array.from(document.querySelectorAll('.edit-permission:checked')).map(x=>x.value);
+  const admin_expires_at=$('edit-admin-expires-at')?.value?new Date($('edit-admin-expires-at').value).toISOString():null;
+  try{
+   await api('/admin/users/'+id+'/permissions',{method:'PUT',body:JSON.stringify({permissions,admin_plan_tier:$('edit-admin-tier').value,admin_validity:$('edit-admin-validity').value,admin_expires_at})});
+   showModal('权限已更新',username+' 的功能权限、套餐等级和登录有效日期已保存。');
+   loadAdmin().catch(err=>console.warn('Admin panel refresh failed:',err));
+  }catch(e){showModal('保存权限失败',e.message,true)}
+ };
+}
 async function deleteUserAccount(id,username){showModal('确认删除员工账号',`确定删除 ${username} 吗？该操作会立即禁用账号并保留历史聊天、分配及审计记录。`,true);$('modal-confirm').textContent='确认删除';$('modal-confirm').onclick=async()=>{try{await api('/admin/users/'+id,{method:'DELETE'});loadAdmin().catch(err=>console.warn('Background admin refresh failed:',err));showModal('账号已删除',username+' 已被停用，历史记录保留。')}catch(e){showModal('删除失败',e.message,true)}};}
 let upgradeContactUrl='';
 async function loadUpgradeContact(){
