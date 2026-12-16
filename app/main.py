@@ -1890,6 +1890,16 @@ async def admin_customer_avatar(cid:int, db:Session=Depends(get_db), actor:User=
         fallback = b'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><rect width="160" height="160" rx="80" fill="#26364d"/><circle cx="80" cy="61" r="29" fill="#91a4bd"/><path d="M25 145c5-30 26-46 55-46s50 16 55 46" fill="#91a4bd"/></svg>'
         return Response(content=fallback, media_type='image/svg+xml', headers={'Cache-Control':'no-store','X-Avatar-Placeholder':'1'})
 
+def clear_employee_archive_on_assignment(db: Session, customer_id: int, employee_id: int):
+    """A newly assigned conversation must return to the employee's Chatting inbox."""
+    state = db.query(CustomerUserState).filter_by(
+        customer_id=customer_id, user_id=employee_id
+    ).first()
+    if state and state.is_archived:
+        state.is_archived = False
+        state.updated_at = datetime.now(timezone.utc)
+
+
 def validate_customer_assignment_target(actor: User, target: User):
     # Super administrators can assign to any active employee regardless of team.
     # Team membership is intentionally not checked: Chatting, Finding, Admin,
@@ -1913,6 +1923,7 @@ def assign(data:AssignIn, db:Session=Depends(get_db), actor:User=Depends(admin))
     old=db.query(Assignment).filter_by(customer_id=c.id,active=True).all()
     for a in old: a.active=False; a.revoked_at=datetime.now(timezone.utc)
     assignment=Assignment(customer_id=c.id,user_id=u.id,assigned_by=actor.id,active=True); db.add(assignment); db.flush()
+    clear_employee_archive_on_assignment(db, c.id, u.id)
     db.add(InboxNotification(user_id=u.id, kind='customer_assigned', title='New customer assigned', body=f'A customer conversation has been assigned to you: {c.alias or ("Customer #"+str(c.id))}. Please open Chat Workspace.', customer_id=c.id))
     db.commit(); audit(db,actor,'customer.assign','customer',c.id,f'to_user={u.id}'); return {'ok':True,'history_preserved':True,'customer_id':c.id,'user_id':u.id,'public_user_id':u.public_id,'username':u.username,'assignment_id':assignment.id}
 
@@ -1933,6 +1944,7 @@ def bulk_assign(data:BulkAssignIn, db:Session=Depends(get_db), actor:User=Depend
         if not c: continue
         for a in db.query(Assignment).filter_by(customer_id=cid,active=True).all(): a.active=False; a.revoked_at=datetime.now(timezone.utc)
         db.add(Assignment(customer_id=cid,user_id=u.id,assigned_by=actor.id,active=True))
+        clear_employee_archive_on_assignment(db, cid, u.id)
         db.add(InboxNotification(user_id=u.id, kind='customer_assigned', title='New customer assigned', body=f'A customer conversation has been assigned to you: {c.alias or ("Customer #"+str(c.id))}. Please open Chat Workspace.', customer_id=cid))
     db.commit(); audit(db,actor,'customer.bulk_assign','user',u.id,f'count={len(data.customer_ids)}'); return {'ok':True,'count':len(data.customer_ids)}
 
@@ -2089,6 +2101,13 @@ def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
         Message.id > func.coalesce(ReadState.last_read_message_id, 0)
     ).group_by(Message.customer_id).all()
     unread_by_customer = {cid: count for cid, count in unread_rows}
+    read_cursor_rows = db.query(
+        ReadState.customer_id, ReadState.last_read_message_id
+    ).filter(
+        ReadState.user_id == workspace_owner_id,
+        ReadState.customer_id.in_(customer_ids)
+    ).all()
+    read_cursor_by_customer = {cid: int(cursor or 0) for cid, cursor in read_cursor_rows}
 
     state_rows = db.query(CustomerUserState).filter(
         CustomerUserState.user_id == workspace_owner_id, CustomerUserState.customer_id.in_(customer_ids)
@@ -2130,6 +2149,7 @@ def inbox(filter:str='all', employee_id:int|None=None, account_id:int|None=None,
             'last_message_direction': last.direction if last else '',
             'last_message_sender': (last.sender_label or ('Customer' if last.direction == 'in' else 'Agent')) if last else '',
             'unread': unread,
+            'last_read_message_id': read_cursor_by_customer.get(customer.id, 0),
             'account_id': customer.account_id,
             'is_saved_messages': bool(customer.is_saved_messages),
             'dialog_folder': customer.dialog_folder,
@@ -2477,40 +2497,101 @@ async def message_media(mid:int, db:Session=Depends(get_db), user:User=Depends(c
         guessed='video/mp4' if ext!='.webm' else 'video/webm'
     return FileResponse(path,media_type=guessed,headers={'Content-Disposition':'inline; filename="'+os.path.basename(path).replace('"','')+'"'})
 
+_LOCAL_WHISPER_MODEL = None
+_LOCAL_WHISPER_LOCK = threading.Lock()
+_LOCAL_M2M100_TRANSLATOR = None
+_LOCAL_M2M100_TOKENIZER = None
+_LOCAL_M2M100_LOCK = threading.Lock()
+
+def _local_whisper_transcribe(path: str):
+    """Run multilingual speech recognition locally; model files are cached on disk."""
+    global _LOCAL_WHISPER_MODEL
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as exc:
+        raise RuntimeError('Local voice engine is not installed. Deploy the updated requirements.txt first.') from exc
+    cache_dir = os.environ.get('XWALLET_MODEL_CACHE', '/data/xwallet-models')
+    os.makedirs(cache_dir, exist_ok=True)
+    model_name = os.environ.get('XWALLET_WHISPER_MODEL', 'tiny')
+    with _LOCAL_WHISPER_LOCK:
+        if _LOCAL_WHISPER_MODEL is None:
+            _LOCAL_WHISPER_MODEL = WhisperModel(
+                model_name, device='cpu', compute_type='int8', download_root=cache_dir
+            )
+        model = _LOCAL_WHISPER_MODEL
+    segments, info = model.transcribe(path, beam_size=1, vad_filter=True)
+    transcript = ' '.join((segment.text or '').strip() for segment in segments).strip()
+    return transcript, (getattr(info, 'language', None) or '').lower()
+
+
+def _m2m100_translate_local(text_value: str, source_code: str, target_code: str) -> str:
+    """Translate English/Chinese/Burmese locally using a quantized M2M-100 model."""
+    global _LOCAL_M2M100_TRANSLATOR, _LOCAL_M2M100_TOKENIZER
+    if source_code == target_code:
+        return text_value
+    try:
+        import ctranslate2
+        import sentencepiece
+        from huggingface_hub import snapshot_download
+    except ImportError as exc:
+        raise RuntimeError('Local translation engine is not installed. Deploy the updated requirements.txt first.') from exc
+    cache_dir = os.environ.get('XWALLET_MODEL_CACHE', '/data/xwallet-models')
+    model_dir = os.path.join(cache_dir, 'm2m100-418m-ct2-int8')
+    os.makedirs(cache_dir, exist_ok=True)
+    with _LOCAL_M2M100_LOCK:
+        if _LOCAL_M2M100_TRANSLATOR is None or _LOCAL_M2M100_TOKENIZER is None:
+            snapshot_download(
+                repo_id=os.environ.get('XWALLET_TRANSLATION_MODEL', 'mydubber-org/m2m100-418M-ct2-int8'),
+                local_dir=model_dir
+            )
+            tokenizer_path = os.path.join(model_dir, 'sentencepiece.bpe.model')
+            if not os.path.isfile(tokenizer_path):
+                raise RuntimeError('The downloaded local translation model is missing its SentencePiece tokenizer.')
+            _LOCAL_M2M100_TOKENIZER = sentencepiece.SentencePieceProcessor(model_file=tokenizer_path)
+            _LOCAL_M2M100_TRANSLATOR = ctranslate2.Translator(
+                model_dir, device='cpu', compute_type='int8'
+            )
+        translator = _LOCAL_M2M100_TRANSLATOR
+        tokenizer = _LOCAL_M2M100_TOKENIZER
+    tokens = [f'__{source_code}__', *tokenizer.encode(text_value, out_type=str), '</s>']
+    results = translator.translate_batch(
+        [tokens], target_prefix=[[f'__{target_code}__']], beam_size=2
+    )
+    hypothesis = results[0].hypotheses[0]
+    output_tokens = [token for token in hypothesis[1:] if token != '</s>']
+    translated = tokenizer.decode(output_tokens).strip()
+    if not translated:
+        raise RuntimeError('The local translation model returned an empty result.')
+    return translated
+
+
 @app.post('/api/messages/{mid}/transcribe')
-async def transcribe_message(mid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
+async def transcribe_message(mid:int, target_language:str='en',
+                             db:Session=Depends(get_db), user:User=Depends(current_user)):
     msg=db.get(Message,mid)
     if not msg or not can_access(db,user,msg.customer_id) or not msg.media_path:
         raise HTTPException(404,'Voice message not found')
-    if msg.transcript:
-        return {'ok':True,'transcript':msg.transcript,'cached':True}
-    media_path=msg.media_path
-    path=safe_upload_path(media_path)
-    kind=media_kind(media_path)
-    if kind!='audio':
+    path=safe_upload_path(msg.media_path)
+    if media_kind(msg.media_path)!='audio':
         raise HTTPException(415,'Only voice/audio messages can be transcribed.')
-    if not settings.openai_api_key:
-        raise HTTPException(503,'Voice transcription is not configured. Add OPENAI_API_KEY to Railway Variables, then redeploy.')
-    size=os.path.getsize(path)
-    if size>25*1024*1024:
-        raise HTTPException(413,'This audio file is larger than the 25 MB transcription limit.')
-    db.close()  # OpenAI transcription can take a long time; release DB connection first.
-    try:
-        import httpx
-        async with httpx.AsyncClient(timeout=180) as client:
-            with open(path,'rb') as audio_file:
-                response=await client.post(
-                    'https://api.openai.com/v1/audio/transcriptions',
-                    headers={'Authorization':f'Bearer {settings.openai_api_key}'},
-                    data={'model':settings.transcription_model,'response_format':'json'},
-                    files={'file':(os.path.basename(path),audio_file,mimetypes.guess_type(path)[0] or 'audio/ogg')}
-                )
-        if response.status_code>=400:
-            detail='Voice transcription provider rejected the request.'
-            try: detail=response.json().get('error',{}).get('message') or detail
-            except Exception: pass
-            raise HTTPException(response.status_code if response.status_code<500 else 502,detail)
-        transcript=(response.json().get('text') or '').strip()
+    if not os.path.isfile(path):
+        raise HTTPException(404,'Voice file is not available locally. Open the conversation again to sync it from Telegram.')
+    target_language=(target_language or 'en').lower()
+    if target_language not in ('en','zh','my'):
+        raise HTTPException(400,'Target language must be English, Chinese, or Burmese.')
+    cached=bool(msg.transcript)
+    transcript=msg.transcript or ''
+    db.close()  # Local model loading/inference can take time; do not hold a PostgreSQL connection.
+    source_language=''
+    if not transcript:
+        if os.path.getsize(path)>50*1024*1024:
+            raise HTTPException(413,'This audio file is larger than the 50 MB local processing limit.')
+        try:
+            transcript, source_language = await asyncio.to_thread(_local_whisper_transcribe, path)
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(502,'Local voice recognition failed: '+str(exc)[:220])
         if not transcript:
             raise HTTPException(422,'No speech was detected in this audio.')
         with SessionLocal() as write_db:
@@ -2518,11 +2599,25 @@ async def transcribe_message(mid:int, db:Session=Depends(get_db), user:User=Depe
             if row:
                 row.transcript=transcript
                 write_db.commit()
-        return {'ok':True,'transcript':transcript,'cached':False}
-    except HTTPException:
-        raise
+    try:
+        if source_language:
+            source_code = source_language
+        elif re.search(r'[\u1000-\u109f]', transcript):
+            source_code='my'
+        elif re.search(r'[\u4e00-\u9fff]', transcript):
+            source_code='zh'
+        else:
+            source_code='en'
+        if source_code not in ('en','zh','my'):
+            raise RuntimeError(f'The detected language ({source_code}) is not enabled. Supported languages: English, Chinese, Burmese.')
+        translated = await asyncio.to_thread(_m2m100_translate_local, transcript, source_code, target_language)
+        return {'ok':True,'transcript':transcript,'translated':translated,
+                'source_language':source_code,'target_language':target_language,
+                'cached':cached,'engine':'local'}
+    except RuntimeError as exc:
+        raise HTTPException(503,'Local translation unavailable: '+str(exc)[:220])
     except Exception as exc:
-        raise HTTPException(502,'Voice transcription failed: '+str(exc)[:240])
+        raise HTTPException(502,'Local translation failed: '+str(exc)[:220])
 
 @app.post('/api/customers/{cid}/send')
 async def send(cid:int,data:SendIn, db:Session=Depends(get_db), user:User=Depends(current_user)):

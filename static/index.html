@@ -185,7 +185,7 @@ body::before,body::after{display:none!important}
 @media(max-width:600px){#message-media-lightbox{padding:8px}#message-media-lightbox-content img,#message-media-lightbox-content video{max-width:98vw;max-height:84vh}}
 .bubble audio{width:min(420px,100%)}
 .voice-transcript{margin-top:8px;padding:8px 10px;border-left:3px solid #4c8df6;background:rgba(90,130,190,.12);border-radius:6px;white-space:pre-wrap;line-height:1.5}
-.transcribe-button{margin-top:7px!important;min-height:30px!important;padding:5px 10px!important;font-size:12px!important}
+.voice-translation-controls{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:7px}.voice-translation-controls select{max-width:150px;min-height:34px;background:#1b2940;color:inherit;border:1px solid #38577e;border-radius:8px;padding:6px 9px}.voice-translation-controls button{margin-top:0!important}.transcribe-button{margin-top:7px!important;min-height:30px!important;padding:5px 10px!important;font-size:12px!important}
 @media(max-width:850px){.chatlayout{height:auto;min-height:0}.chatlayout>.messages{height:65vh;min-height:440px}.chatlayout #messages{min-height:180px}}
 
 #adminstatus{display:none!important}
@@ -729,10 +729,14 @@ async function renderInbox(){
    const readCursor=readCursorByCustomer.get(customerId);
    // An explicit server-side Mark as Unread must override this tab's stale
    // local read cursor, otherwise the employee's next inbox poll hides it.
+   const serverReadCursor=Number(item.last_read_message_id||0);
    if(item.manual_unread){
     readCursorByCustomer.delete(customerId);
    }else if(readCursor!==undefined){
-    if(Number(item.last_message_id||0)<=readCursor){
+    // Another workspace may have advanced the durable read cursor.
+    if(serverReadCursor>=readCursor){
+     readCursorByCustomer.delete(customerId);
+    }else if(Number(item.last_message_id||0)<=readCursor){
      item.unread=0;
     }else{
      readCursorByCustomer.delete(customerId);
@@ -941,7 +945,7 @@ function applyMediaPreview(msg,url){
  const target=$('media-'+msg.id);if(!target)return;
  if(msg.media_kind==='image')target.innerHTML=`<img class="media-preview media-preview-clickable" src="${url}" alt="Telegram photo" loading="lazy" role="button" tabindex="0" title="Click to view full size" onclick="openMessageMedia(${msg.id},'image')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMessageMedia(${msg.id},'image')}">`;
  else if(msg.media_kind==='video')target.innerHTML=`<div class="media-preview-video-wrap"><video class="media-preview" src="${url}" controls playsinline preload="metadata" title="Click to open video" onclick="openMessageMedia(${msg.id},'video')"></video><button type="button" class="media-preview-expand" title="Open video" aria-label="Open video" onclick="openMessageMedia(${msg.id},'video')">⛶</button></div>`;
- else if(msg.media_kind==='audio'||msg.media_kind==='voice')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio>${msg.transcript?`<div class="voice-transcript"><b>Voice transcript</b><br>${esc(msg.transcript)}</div>`:`<button class="secondary transcribe-button" onclick="transcribeVoice(${msg.id},this)">Transcribe voice</button>`}`;
+ else if(msg.media_kind==='audio'||msg.media_kind==='voice')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio><div class="voice-transcript" id="voice-transcript-${msg.id}">${msg.transcript?`<b>Original transcript</b><div>${esc(msg.transcript)}</div>`:'Voice transcript and translation will appear here.'}</div><div class="voice-translation-controls"><select id="voice-target-${msg.id}" aria-label="Translation language"><option value="en">English</option><option value="zh">中文</option><option value="my">မြန်မာ</option></select><button class="secondary transcribe-button" onclick="transcribeVoice(${msg.id},this)">Transcribe & Translate (Offline)</button></div>`;
  else target.innerHTML=`<a href="${url}" target="_blank" rel="noopener">Open attachment</a>`;
 }
 async function hydrateMessageMedia(ms){
@@ -968,9 +972,23 @@ async function hydrateMessageMedia(ms){
 }
 window.addEventListener('pagehide',()=>{for(const url of mediaObjectUrls)URL.revokeObjectURL(url);mediaObjectUrls=[];mediaPreviewCache.clear();});
 async function transcribeVoice(messageId,button){
- const old=button.textContent;button.disabled=true;button.textContent='Transcribing…';
- try{const result=await api('/messages/'+messageId+'/transcribe',{method:'POST'});const target=$('media-'+messageId);if(target){const panel=document.createElement('div');panel.className='voice-transcript';const title=document.createElement('b');title.textContent='Voice transcript';const body=document.createElement('div');body.textContent=result.transcript||'';panel.append(title,body);button.replaceWith(panel)}}
- catch(e){button.disabled=false;button.textContent=old;showModal('Voice transcription unavailable',e.message,true)}
+ const old=button.textContent;button.disabled=true;button.textContent='Processing locally…';
+ try{
+  const target=$('voice-target-'+messageId)?.value||'en';
+  const result=await api('/messages/'+messageId+'/transcribe?target_language='+encodeURIComponent(target),{method:'POST'});
+  const panel=$('voice-transcript-'+messageId);
+  if(panel){
+   panel.replaceChildren();
+   const originalTitle=document.createElement('b');originalTitle.textContent='Original transcript ('+(result.source_language||'detected')+')';
+   const originalBody=document.createElement('div');originalBody.textContent=result.transcript||'';
+   const translatedTitle=document.createElement('b');translatedTitle.textContent='Translation ('+({en:'English',zh:'中文',my:'မြန်မာ'}[result.target_language]||result.target_language)+')';
+   translatedTitle.style.display='block';translatedTitle.style.marginTop='7px';
+   const translatedBody=document.createElement('div');translatedBody.textContent=result.translated||'';
+   panel.append(originalTitle,originalBody,translatedTitle,translatedBody);
+  }
+  button.textContent='Translate again (Offline)';
+ }catch(e){showModal('Local voice translation unavailable',e.message,true);button.textContent=old}
+ finally{button.disabled=false}
 }
 
 let activeMessageLoad=0;
@@ -2142,6 +2160,26 @@ async function pollAssignmentNotifications(){
   try{await api('/notifications/read',{method:'POST',body:JSON.stringify({ids:rows.map(n=>n.id)})})}catch(e){console.warn('Could not mark notifications read:',e)}
  }catch(e){console.warn('Assignment notification poll failed:',e)}finally{assignmentPollInFlight=false}
 }
+let notificationAudioUnlocked=false;
+function unlockNotificationAudio(){
+ try{
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(AudioCtx){
+   const ctx=window.xwalletMessageAudioContext||(window.xwalletMessageAudioContext=new AudioCtx());
+   if(ctx.state==='suspended')ctx.resume().then(()=>{notificationAudioUnlocked=ctx.state==='running'}).catch(()=>{});
+   else notificationAudioUnlocked=ctx.state==='running';
+  }
+  if(window.speechSynthesis&&window.SpeechSynthesisUtterance){
+   const warmup=new SpeechSynthesisUtterance('');warmup.volume=0;window.speechSynthesis.speak(warmup);
+  }
+  if(notificationAudioUnlocked){
+   document.removeEventListener('pointerdown',unlockNotificationAudio,true);
+   document.removeEventListener('keydown',unlockNotificationAudio,true);
+  }
+ }catch(e){console.warn('Notification audio unlock failed:',e.message)}
+}
+document.addEventListener('pointerdown',unlockNotificationAudio,true);
+document.addEventListener('keydown',unlockNotificationAudio,true);
 function playCustomerMessageAlert(){
  try{
   const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;
@@ -2154,7 +2192,7 @@ function playCustomerMessageAlert(){
 function speakAssignmentAlert(){
  try{
   if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
-  const synth=window.speechSynthesis;const utter=new SpeechSynthesisUtterance('You have a new customer. Please check.');utter.lang='en-US';utter.rate=.96;utter.pitch=1.08;
+  const synth=window.speechSynthesis;const utter=new SpeechSynthesisUtterance('You have a new customer. Please check your Chat Workspace.');utter.lang='en-US';utter.rate=.96;utter.pitch=1.08;
   let spoken=false;const choose=()=>{if(spoken)return;spoken=true;const voices=synth.getVoices()||[];const female=voices.find(v=>/samantha|victoria|zira|aria|jenny|ava|susan|female|siri.*female/i.test(v.name))||voices.find(v=>/^en[-_]US/i.test(v.lang));if(female)utter.voice=female;synth.speak(utter)};
   synth.cancel();if(synth.getVoices().length)choose();else{synth.onvoiceschanged=()=>{synth.onvoiceschanged=null;choose()};setTimeout(()=>{if(synth.getVoices().length)choose()},800)}
  }catch(e){console.warn('Speech alert unavailable:',e)}
