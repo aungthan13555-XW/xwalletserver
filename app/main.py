@@ -2398,25 +2398,49 @@ def customer_messages_sync_status(cid:int, db:Session=Depends(get_db), user:User
     return tg.customer_history_status(cid)
 
 @app.post('/api/messages/{mid}/delete-for-me')
-def delete_message_for_me(mid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
+async def delete_message_for_me(mid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
     msg=db.get(Message,mid)
     if not msg or not can_access(db,user,msg.customer_id):
         raise HTTPException(404,'Message not found')
-    if msg.direction != 'out':
-        raise HTTPException(403,'Only messages sent by your Telegram account can be deleted from this workbench.')
-    existing=db.query(MessageUserHide).filter_by(message_id=mid,user_id=user.id).first()
-    if not existing:
-        db.add(MessageUserHide(message_id=mid,user_id=user.id))
-        db.commit()
-    return {'ok':True,'scope':'me'}
+    customer=db.get(Customer,msg.customer_id)
+    if not customer:
+        raise HTTPException(404,'Customer not found')
+    telegram_message_id=msg.telegram_message_id
+    account_id=customer.account_id
+    peer_id=customer.telegram_peer_id
+    media_path=msg.media_path
+    if not telegram_message_id or not str(telegram_message_id).isdigit():
+        raise HTTPException(409,'Telegram message ID is unavailable; message cannot be deleted from this account.')
+    db.close()
+    try:
+        # Telegram-side delete for the connected account only (not revoke for everyone).
+        await tg.delete_message(account_id, peer_id, int(telegram_message_id), revoke=False)
+    except Exception as exc:
+        raise HTTPException(502,'Telegram delete-for-me failed: '+str(exc)[:220])
+    # Remove the local mirror for this Telegram account so every authorized CRM
+    # view reflects the same account-side deletion after the next refresh.
+    with SessionLocal() as write_db:
+        stored=write_db.get(Message,mid)
+        if stored:
+            write_db.query(MessageUserHide).filter_by(message_id=mid).delete(synchronize_session=False)
+            write_db.delete(stored)
+            write_db.commit()
+    if media_path:
+        try:
+            path=safe_upload_path(media_path)
+            if os.path.isfile(path): os.remove(path)
+        except Exception:
+            pass
+    return {'ok':True,'scope':'me','telegram_synced':True}
 
 @app.delete('/api/messages/{mid}/delete-for-everyone')
 async def delete_message_for_everyone(mid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
     msg=db.get(Message,mid)
     if not msg or not can_access(db,user,msg.customer_id):
         raise HTTPException(404,'Message not found')
-    if msg.direction != 'out':
-        raise HTTPException(403,'Only messages sent by your Telegram account can be deleted for everyone.')
+    # Let Telegram enforce the current account's actual delete permissions.
+    # In private chats Telegram may allow deleting either side's message; in
+    # groups/channels the connected account's Telegram rights remain decisive.
     customer=db.get(Customer,msg.customer_id)
     if not customer:
         raise HTTPException(404,'Customer not found')

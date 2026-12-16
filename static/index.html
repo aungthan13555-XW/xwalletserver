@@ -885,7 +885,23 @@ let pendingJumpMessageId=0;
 function renderMessageSelectionToolbar(){
  const galleryVisible=document.getElementById('customer-media-gallery')?.classList.contains('visible');const host=galleryVisible?$('media-gallery-panel-host'):$('messages');if(!host)return;const old=host.querySelector('.message-select-toolbar');if(old)old.remove();
  if(!selectedChatMessageIds.size)return;
-const bar=document.createElement('div');bar.className='message-select-toolbar';bar.innerHTML=`<b>${selectedChatMessageIds.size} selected</b><button type="button" class="secondary" onclick="forwardSelectedChatMessages()">↗ Forward</button><button type="button" class="secondary" onclick="clearSelectedChatMessages()">Cancel</button>`;host.prepend(bar);
+const bar=document.createElement('div');bar.className='message-select-toolbar';bar.innerHTML=`<b>${selectedChatMessageIds.size} selected</b><button type="button" class="secondary" onclick="forwardSelectedChatMessages()">↗ Forward</button><button type="button" class="danger" onclick="deleteSelectedChatMessages('me')">Delete for me</button><button type="button" class="danger" onclick="deleteSelectedChatMessages('everyone')">Delete for everyone</button><button type="button" class="secondary" onclick="clearSelectedChatMessages()">Cancel</button>`;host.prepend(bar);
+}
+async function deleteSelectedChatMessages(scope){
+ const ids=Array.from(selectedChatMessageIds);if(!ids.length)return;
+ const everyone=scope==='everyone';
+ const title=everyone?'Delete selected messages for everyone':'Delete selected messages for me';
+ const body=everyone?'Delete the selected messages for everyone in Telegram? Telegram permissions and message ownership rules still apply.':'Delete the selected messages from this Telegram account only? The deletion will sync to this account in Telegram.';
+ if(!await askCenteredConfirm(title,body))return;
+ let succeeded=0;const failures=[];
+ for(const id of ids){
+  try{await api('/messages/'+id+(everyone?'/delete-for-everyone':'/delete-for-me'),{method:everyone?'DELETE':'POST'});succeeded++;}
+  catch(e){failures.push('#'+id+': '+String(e?.message||e));}
+ }
+ clearSelectedChatMessages();
+ try{await refreshActiveConversationAfterDelete();}catch(e){console.warn('Refresh after bulk delete failed:',e.message);}
+ if(failures.length)showModal('Some messages could not be deleted',succeeded+' message(s) deleted. '+failures.length+' failed: '+failures.slice(0,3).join(' · '),true);
+ else showModal('Delete complete',succeeded+' message(s) deleted '+(everyone?'for everyone in Telegram.':'from this Telegram account.'));
 }
 function clearSelectedChatMessages(){messageSelectionMode=false;selectedChatMessageIds.clear();document.querySelectorAll('.bubble.message-selected,.media-gallery-item.message-selected').forEach(x=>x.classList.remove('message-selected'));document.querySelectorAll('.gallery-select-mark').forEach(x=>x.remove());renderMessageSelectionToolbar();}
 function toggleSelectedChatMessage(messageId, card=null){const id=Number(messageId);if(!id)return;if(selectedChatMessageIds.has(id))selectedChatMessageIds.delete(id);else selectedChatMessageIds.add(id);const nodes=document.querySelectorAll('[data-message-id="'+id+'"],[data-gallery-message-id="'+id+'"]');nodes.forEach(node=>node.classList.toggle('message-selected',selectedChatMessageIds.has(id)));if(card){let mark=card.querySelector('.gallery-select-mark');if(selectedChatMessageIds.has(id)&&!mark){mark=document.createElement('span');mark.className='gallery-select-mark';mark.textContent='✓';card.appendChild(mark);}else if(!selectedChatMessageIds.has(id))mark?.remove();}renderMessageSelectionToolbar();}
@@ -1489,21 +1505,30 @@ async function editAdminPermissions(id,username,current){
  const keys=['users.create_employee','users.create_admin','teams.manage','telegram.connect','telegram.sync','customers.assign','users.manage_status','users.delete','users.reset_password','users.manage_team','users.manage_2fa','stats.view'];
  const labels=['创建员工','创建管理员','创建团队 / 团队管理','连接 Telegram 个人账号','同步 Telegram 客户','分配 / 取消分配客户','禁用 / 恢复员工账号','删除员工账号','重置员工密码','修改员工团队','管理员工 2FA','查看员工统计'];
  const tier=row.plan_tier||'PROFESSIONAL';
- const dateValue=row.expires_at?(()=>{const d=new Date(row.expires_at);return Number.isNaN(d.getTime())?'':new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)})():'';
+ const currentExpiry=row.expires_at?new Date(row.expires_at):null;
+ const currentExpiryLabel=currentExpiry&&!Number.isNaN(currentExpiry.getTime())?currentExpiry.toLocaleString():'未设置';
  const html=`<div class="permission-box">${keys.map((k,i)=>`<label><input type="checkbox" class="edit-permission" value="${k}" ${current.includes(k)?'checked':''}>${labels[i]}</label>`).join('')}</div>
  ${isSuperAdmin?`<div class="admin-expiry-box"><b>管理员套餐等级</b><label>套餐等级<select id="edit-admin-tier"><option value="STARTER" ${tier==='STARTER'?'selected':''}>基础版 · STARTER</option><option value="PROFESSIONAL" ${tier==='PROFESSIONAL'?'selected':''}>专业版 · PROFESSIONAL</option><option value="ENTERPRISE" ${tier==='ENTERPRISE'?'selected':''}>企业版 · ENTERPRISE</option></select></label>
- <b>更新登录有效日期</b><label>有效期限<select id="edit-admin-validity"><option value="10s">10 秒（测试）</option><option value="1d">1 天</option><option value="7d">7 天</option><option value="1m" selected>1 个月</option><option value="3m">3 个月</option><option value="6m">6 个月</option><option value="1y">1 年</option></select></label>
- <label>指定到期日期和时间（填写后优先）<input id="edit-admin-expires-at" type="datetime-local" value="${dateValue}"></label>
- <div class="expiry-preview">保存后立即更新套餐额度及登录有效期。到期后管理员会被强制退出；恢复账号需由超级管理员操作。</div></div>`:''}`;
+ <b>更新登录有效日期</b><div class="expiry-preview">当前到期时间：${esc(currentExpiryLabel)}。如不修改期限，请保持下面选项不变。</div><label>有效期限<select id="edit-admin-validity"><option value="" selected>不修改现有期限</option><option value="10s">10 秒（测试）</option><option value="1d">1 天</option><option value="7d">7 天</option><option value="1m">1 个月</option><option value="3m">3 个月</option><option value="6m">6 个月</option><option value="1y">1 年</option></select></label>
+ <label>指定到期日期和时间（可选；填写后优先）<input id="edit-admin-expires-at" type="datetime-local"></label>
+ <div class="expiry-preview">选择有效期限或指定到期时间后才会更新；选择有效期限会清除指定日期，避免旧日期覆盖新期限。保存后立即同步。</div></div>`:''}`;
  showModal('设置管理员权限',`为 ${username} 更新功能权限、套餐等级和登录有效日期。`,false,html);
+ if(isSuperAdmin){
+  $('edit-admin-validity').addEventListener('change',()=>{if($('edit-admin-validity').value)$('edit-admin-expires-at').value='';});
+  $('edit-admin-expires-at').addEventListener('change',()=>{if($('edit-admin-expires-at').value)$('edit-admin-validity').value='';});
+ }
  $('modal-confirm').textContent='保存权限';
  $('modal-confirm').onclick=async()=>{
   const permissions=Array.from(document.querySelectorAll('.edit-permission:checked')).map(x=>x.value);
-  const admin_expires_at=$('edit-admin-expires-at')?.value?new Date($('edit-admin-expires-at').value).toISOString():null;
+  const validity=$('edit-admin-validity')?.value||'';
+  const exactValue=$('edit-admin-expires-at')?.value||'';
+  const admin_expires_at=exactValue?new Date(exactValue).toISOString():null;
   try{
-   const payload={permissions};if(isSuperAdmin){payload.admin_plan_tier=$('edit-admin-tier').value;payload.admin_validity=$('edit-admin-validity').value;payload.admin_expires_at=admin_expires_at;}await api('/admin/users/'+id+'/permissions',{method:'PUT',body:JSON.stringify(payload)});
-   showModal('权限已更新',username+(isSuperAdmin?' 的功能权限、套餐等级和登录有效日期已保存。':' 的功能权限已保存。'));
-   loadAdmin().catch(err=>console.warn('Admin panel refresh failed:',err));
+   const payload={permissions};if(isSuperAdmin){payload.admin_plan_tier=$('edit-admin-tier').value;if(validity)payload.admin_validity=validity;if(admin_expires_at)payload.admin_expires_at=admin_expires_at;}
+   const saved=await api('/admin/users/'+id+'/permissions',{method:'PUT',body:JSON.stringify(payload)});
+   const cached=(window.xwalletAdminUsers||[]).find(u=>Number(u.id)===Number(id));if(cached){cached.permissions=permissions;if(saved?.plan_tier)cached.plan_tier=saved.plan_tier;if(saved&&Object.prototype.hasOwnProperty.call(saved,'expires_at'))cached.expires_at=saved.expires_at;}
+   await loadAdmin();
+   showModal('权限已更新',username+(isSuperAdmin?' 的功能权限、套餐等级和登录有效日期已保存并同步。':' 的功能权限已保存。'));
   }catch(e){showModal('保存权限失败',e.message,true)}
  };
 }
