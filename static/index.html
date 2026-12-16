@@ -917,7 +917,7 @@ function applyMediaPreview(msg,url){
  const target=$('media-'+msg.id);if(!target)return;
  if(msg.media_kind==='image')target.innerHTML=`<img class="media-preview media-preview-clickable" src="${url}" alt="Telegram photo" loading="lazy" role="button" tabindex="0" title="Click to view full size" onclick="openMessageMedia(${msg.id},'image')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMessageMedia(${msg.id},'image')}">`;
  else if(msg.media_kind==='video')target.innerHTML=`<div class="media-preview-video-wrap"><video class="media-preview" src="${url}" controls playsinline preload="metadata" title="Click to open video" onclick="openMessageMedia(${msg.id},'video')"></video><button type="button" class="media-preview-expand" title="Open video" aria-label="Open video" onclick="openMessageMedia(${msg.id},'video')">⛶</button></div>`;
- else if(msg.media_kind==='audio')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio>${msg.transcript?`<div class="voice-transcript"><b>Voice transcript</b><br>${esc(msg.transcript)}</div>`:`<button class="secondary transcribe-button" onclick="transcribeVoice(${msg.id},this)">Transcribe voice</button>`}`;
+ else if(msg.media_kind==='audio'||msg.media_kind==='voice')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio>${msg.transcript?`<div class="voice-transcript"><b>Voice transcript</b><br>${esc(msg.transcript)}</div>`:`<button class="secondary transcribe-button" onclick="transcribeVoice(${msg.id},this)">Transcribe voice</button>`}`;
  else target.innerHTML=`<a href="${url}" target="_blank" rel="noopener">Open attachment</a>`;
 }
 async function hydrateMessageMedia(ms){
@@ -1043,26 +1043,61 @@ function closeCustomerMediaGallery(){const layer=document.getElementById('custom
 function ensureCustomerMediaGallery(){
  let layer=document.getElementById('customer-media-gallery');if(layer)return layer;
  layer=document.createElement('div');layer.id='customer-media-gallery';
- layer.innerHTML=`<div class="media-gallery-panel"><div class="media-gallery-head"><div><b style="font-size:17px">Photos & Videos</b><div id="media-gallery-count" class="muted">Loading history…</div></div><button class="secondary" onclick="closeCustomerMediaGallery()">✕ Close</button></div><div class="media-gallery-tabs"><button id="media-gallery-all" class="active" onclick="filterCustomerMediaGallery('all')">All</button><button id="media-gallery-photos" onclick="filterCustomerMediaGallery('image')">Photos</button><button id="media-gallery-videos" onclick="filterCustomerMediaGallery('video')">Videos</button></div><div id="media-gallery-grid" class="media-gallery-grid"><div class="muted">Loading historical media…</div></div><div style="padding:10px 16px;border-top:1px solid #34445d;display:flex;justify-content:center"><button id="media-gallery-more" class="secondary" onclick="loadMoreCustomerMediaGallery()" style="display:none">Load more history</button></div></div>`;
+ layer.innerHTML=`<div class="media-gallery-panel"><div class="media-gallery-head"><div><b style="font-size:17px">Photos & Videos</b><div id="media-gallery-count" class="muted">Loading history…</div></div><button class="secondary" onclick="closeCustomerMediaGallery()">✕ Close</button></div><div class="media-gallery-tabs" style="flex-wrap:wrap"><button id="media-gallery-photos" class="active" onclick="filterCustomerMediaGallery('photos')">Photos <span id="shared-count-photos">0</span></button><button id="media-gallery-videos" onclick="filterCustomerMediaGallery('videos')">Videos <span id="shared-count-videos">0</span></button><button id="media-gallery-files" onclick="filterCustomerMediaGallery('files')">Files <span id="shared-count-files">0</span></button><button id="media-gallery-links" onclick="filterCustomerMediaGallery('links')">Shared Links <span id="shared-count-links">0</span></button><button id="media-gallery-voice" onclick="filterCustomerMediaGallery('voice')">Voice Messages <span id="shared-count-voice">0</span></button><button id="media-gallery-saved_messages" onclick="filterCustomerMediaGallery('saved_messages')">Saved Messages <span id="shared-count-saved_messages">0</span></button></div><div id="media-gallery-grid" class="media-gallery-grid"><div class="muted">Loading historical media…</div></div><div style="padding:10px 16px;border-top:1px solid #34445d;display:flex;justify-content:center"><button id="media-gallery-more" class="secondary" onclick="loadMoreCustomerMediaGallery()" style="display:none">Load more history</button></div></div>`;
  layer.addEventListener('click',e=>{if(e.target===layer)closeCustomerMediaGallery()});document.body.appendChild(layer);return layer;
 }
 async function openCustomerMediaGallery(customerId){
- customerGalleryCustomerId=Number(customerId);customerGalleryFilter='all';customerGalleryOffset=0;customerGalleryItems=[];customerGalleryHasMore=false;
+ customerGalleryCustomerId=Number(customerId);customerGalleryFilter='photos';customerGalleryOffset=0;customerGalleryItems=[];customerGalleryHasMore=false;
  const layer=ensureCustomerMediaGallery();layer.classList.add('visible');
- $('media-gallery-grid').innerHTML='<div class="muted">正在读取该客户历史照片和视频…</div>';$('media-gallery-count').textContent='Loading history…';
- ['all','photos','videos'].forEach((key)=>$('media-gallery-'+key)?.classList.toggle('active',key==='all'));
- try{
-  const result=await api('/customers/'+customerGalleryCustomerId+'/media?limit=2000&offset=0');
-  if(customerGalleryCustomerId!==Number(customerId))return;
-  customerGalleryItems=result.items||[];customerGalleryOffset=Number(result.next_offset)||customerGalleryItems.length;customerGalleryHasMore=!!result.has_more;
-  $('media-gallery-count').textContent=customerGalleryItems.length+' historical photos/videos';$('media-gallery-more').style.display=customerGalleryHasMore?'inline-block':'none';
-  renderCustomerMediaGallery();
- }catch(e){$('media-gallery-grid').innerHTML='<div class="muted">历史媒体加载失败：'+esc(e.message)+'</div>';$('media-gallery-count').textContent='Unable to load';}
+ $('media-gallery-grid').innerHTML='<div class="muted">正在从绑定的 Telegram 账号读取完整共享内容…</div>';$('media-gallery-count').textContent='Syncing Telegram history…';
+ await loadCustomerSharedCategory('photos',true);
 }
-function filterCustomerMediaGallery(kind){customerGalleryFilter=kind;['all','photos','videos'].forEach(key=>$('media-gallery-'+key)?.classList.toggle('active',key===(kind==='image'?'photos':kind==='video'?'videos':'all')));renderCustomerMediaGallery();}
+async function loadCustomerSharedCategory(kind,reset=false){
+ if(!customerGalleryCustomerId)return;
+ if(reset){customerGalleryItems=[];customerGalleryOffset=0;customerGalleryHasMore=false;}
+ customerGalleryFilter=kind;
+ ['photos','videos','files','links','voice','saved_messages'].forEach(key=>$('media-gallery-'+key)?.classList.toggle('active',key===kind));
+ $('media-gallery-grid').innerHTML='<div class="muted">Loading Telegram '+kind.replace('_',' ')+'…</div>';
+ try{
+  const result=await api('/customers/'+customerGalleryCustomerId+'/shared-items?category='+encodeURIComponent(kind)+'&limit=60&offset=0');
+  if(customerGalleryFilter!==kind)return;
+  customerGalleryItems=result.items||[];customerGalleryOffset=Number(result.next_offset)||customerGalleryItems.length;customerGalleryHasMore=!!result.has_more;
+  const counts=result.counts||{};
+  ['photos','videos','files','links','voice','saved_messages'].forEach(key=>{const node=$('shared-count-'+key);if(node)node.textContent=Number(counts[key]||0).toLocaleString();});
+  $('media-gallery-count').textContent=(result.history_status==='completed'?'Telegram synced':'Telegram history: '+(result.history_status||'pending'))+' · '+Number(result.total||0).toLocaleString()+' items';
+  if(result.history_status==='queued'||result.history_status==='running'||result.history_status==='pending'){
+   $('media-gallery-grid').innerHTML='<div class="muted" style="padding:18px">Telegram 历史正在同步。同步完成后会显示完整数量和内容。请稍后切换分类或重新打开。</div>';
+  }else renderCustomerMediaGallery();
+  $('media-gallery-more').style.display=customerGalleryHasMore?'inline-block':'none';
+ }catch(e){
+  $('media-gallery-grid').innerHTML='<div class="muted">Telegram shared content unavailable: '+esc(e.message)+'</div>';
+  $('media-gallery-count').textContent='Unable to load Telegram history';
+ }
+}
+function filterCustomerMediaGallery(kind){loadCustomerSharedCategory(kind,true);}
 function renderCustomerMediaGallery(){
- const list=customerGalleryItems.filter(item=>customerGalleryFilter==='all'||item.kind===customerGalleryFilter);
- $('media-gallery-grid').innerHTML=list.length?list.map(item=>{const url=customerGalleryObjectUrls.get(String(item.id));return `<div class="media-gallery-item" data-media-id="${item.id}" id="gallery-media-${item.id}" onclick="openGalleryMedia(${item.id})">${url?(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`):`<div class="media-gallery-placeholder">${item.kind==='video'?'▶ Video':'▧ Photo'}<br>Loading…</div>`}<div class="media-gallery-date">${esc(formatMyanmar(item.sent_at))} · ${esc(item.sender||'')}</div></div>`}).join(''):'<div class="muted" style="padding:18px">该客户目前没有已同步的历史照片或视频。</div>';
+ const list=customerGalleryItems;
+ const isMedia=item=>['image','video','audio','voice','file'].includes((item.kind||'').toLowerCase())&&item.media_available;
+ $('media-gallery-grid').innerHTML=list.length?list.map(item=>{
+  const kind=(item.kind||'').toLowerCase(),url=customerGalleryObjectUrls.get(String(item.id));
+  const meta=`<div class="media-gallery-date">${esc(formatMyanmar(item.sent_at))} · ${esc(item.sender||'')}</div>`;
+  if(customerGalleryFilter==='links'){
+   const safeText=esc(item.text||'Shared link');
+   const linked=safeText.replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+|t\.me\/[^\s<]+)/gi,raw=>{const href=/^https?:\/\//i.test(raw)?raw:'https://'+raw;return `<a href="${href}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${raw}</a>`;});
+   return `<div class="media-gallery-item" style="height:auto;min-height:110px;aspect-ratio:auto;padding:12px;cursor:auto"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${linked}</div>${meta}</div>`;
+  }
+  if(customerGalleryFilter==='saved_messages'&&!isMedia(item)){
+   return `<div class="media-gallery-item" style="height:auto;min-height:100px;aspect-ratio:auto;padding:12px;cursor:auto"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(item.text||'(Media or empty message)')}</div>${meta}</div>`;
+  }
+  const placeholder=kind==='video'?'▶ Video':(kind==='voice'||kind==='audio'?'🎙 Voice message':kind==='file'?'📎 File':'▧ Photo');
+  let content='';
+  if(url&&kind==='image')content=`<img src="${url}" alt="Telegram photo" loading="lazy">`;
+  else if(url&&kind==='video')content=`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`;
+  else if(url&&(kind==='voice'||kind==='audio'))content=`<div style="padding:14px;width:100%" onclick="event.stopPropagation()"><audio src="${url}" controls preload="metadata" style="width:100%"></audio></div>`;
+  else if(url&&kind==='file')content=`<div class="media-gallery-placeholder" onclick="event.stopPropagation()"><a href="${url}" download="telegram-file-${item.id}">📎 Download file</a></div>`;
+  else content=`<div class="media-gallery-placeholder">${placeholder}<br>${item.media_available?'Loading…':'Attachment unavailable'}</div>`;
+  const canOpen=['image','video'].includes(kind);return `<div class="media-gallery-item" ${item.media_available?`data-media-id="${item.id}" id="gallery-media-${item.id}" ${canOpen?`onclick="openGalleryMedia(${item.id})"`:''}`:'style="cursor:default"'}>${content}${meta}</div>`;
+ }).join(''):'<div class="muted" style="padding:18px">No Telegram items in this category.</div>';
  observeCustomerGalleryCards();
 }
 function observeCustomerGalleryCards(){
@@ -1083,12 +1118,12 @@ function setCustomerGalleryCardMedia(item,url){
  customerGalleryObjectUrls.set(key,url);
  if(!card)return;
  const date=card.querySelector('.media-gallery-date')?.outerHTML||'';
- card.innerHTML=(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`)+date;
+ card.innerHTML=(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:item.kind==='video'?`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`:(item.kind==='voice'||item.kind==='audio')?`<div style="padding:14px;width:100%" onclick="event.stopPropagation()"><audio src="${url}" controls preload="metadata" style="width:100%"></audio></div>`:`<div class="media-gallery-placeholder" onclick="event.stopPropagation()"><a href="${url}" download="telegram-file-${item.id}">📎 Download file</a></div>`)+date;
 }
 function setCustomerGalleryCardError(item){
  const card=document.getElementById('gallery-media-'+item.id);if(!card)return;
  const date=card.querySelector('.media-gallery-date')?.outerHTML||'';
- card.innerHTML=`<div class="media-gallery-placeholder">${item.kind==='video'?'▶ Video':'▧ Photo'}<br>Could not load<br><button type="button" class="secondary" style="margin-top:7px;padding:5px 10px" onclick="event.stopPropagation();retryCustomerGalleryMedia(${Number(item.id)})">Retry</button></div>`+date;
+ card.innerHTML=`<div class="media-gallery-placeholder">${item.kind==='video'?'▶ Video':(item.kind==='voice'||item.kind==='audio')?'🎙 Voice message':item.kind==='file'?'📎 File':'▧ Photo'}<br>Could not load<br><button type="button" class="secondary" style="margin-top:7px;padding:5px 10px" onclick="event.stopPropagation();retryCustomerGalleryMedia(${Number(item.id)})">Retry</button></div>`+date;
 }
 async function loadOneCustomerGalleryMedia(item){
  const key=String(item.id);
@@ -1150,7 +1185,7 @@ function retryCustomerGalleryMedia(messageId){
 }
 async function loadMoreCustomerMediaGallery(){
  const button=$('media-gallery-more');if(!button||!customerGalleryHasMore)return;button.disabled=true;button.textContent='Loading…';
- try{const result=await api('/customers/'+customerGalleryCustomerId+'/media?limit=2000&offset='+customerGalleryOffset);const added=result.items||[];customerGalleryItems.push(...added);customerGalleryOffset=Number(result.next_offset)||customerGalleryOffset+added.length;customerGalleryHasMore=!!result.has_more;$('media-gallery-count').textContent=customerGalleryItems.length+' historical photos/videos';renderCustomerMediaGallery();}
+ try{const result=await api('/customers/'+customerGalleryCustomerId+'/shared-items?category='+encodeURIComponent(customerGalleryFilter)+'&limit=60&offset='+customerGalleryOffset);const added=result.items||[];customerGalleryItems.push(...added);customerGalleryOffset=Number(result.next_offset)||customerGalleryOffset+added.length;customerGalleryHasMore=!!result.has_more;$('media-gallery-count').textContent=(result.history_status==='completed'?'Telegram synced':'Telegram history: '+(result.history_status||'pending'))+' · '+Number(result.total||0).toLocaleString()+' items';renderCustomerMediaGallery();}
  catch(e){showModal('历史媒体加载失败',e.message,true)}finally{button.disabled=false;button.textContent='Load more history';button.style.display=customerGalleryHasMore?'inline-block':'none';}
 }
 function openGalleryMedia(messageId){

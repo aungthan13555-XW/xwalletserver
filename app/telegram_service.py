@@ -108,7 +108,9 @@ def message_media_kind(message):
         return 'image'
     if getattr(message, 'video', None) or getattr(message, 'video_note', None):
         return 'video'
-    if getattr(message, 'voice', None) or getattr(message, 'audio', None):
+    if getattr(message, 'voice', None):
+        return 'voice'
+    if getattr(message, 'audio', None):
         return 'audio'
     file_info = getattr(message, 'file', None)
     mime = (getattr(file_info, 'mime_type', None) or '').lower()

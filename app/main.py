@@ -2290,6 +2290,86 @@ def customer_media_gallery(cid:int, limit:int=2000, offset:int=0, db:Session=Dep
         })
     return {'items':items,'count':len(items),'offset':max(0,int(offset)),'next_offset':max(0,int(offset))+len(rows),'has_more':len(rows)>=min(max(int(limit),1),2000)}
 
+
+@app.get('/api/customers/{cid}/shared-items')
+def customer_shared_items(cid:int, category:str='photos', limit:int=60, offset:int=0, db:Session=Depends(get_db), user:User=Depends(current_user)):
+    """Read Telegram-synced media, files, links, voice notes and account Saved Messages."""
+    customer=db.get(Customer,cid)
+    if not customer or not can_access(db,user,cid):
+        raise HTTPException(404,'Customer not found')
+
+    history_state=customer.history_sync_state or 'pending'
+    if history_state in ('pending','offline'):
+        tg.queue_customer_history_sync(customer.account_id,cid)
+        history_state=tg.customer_history_status(cid).get('status',history_state)
+
+    hidden_ids=db.query(MessageUserHide.message_id).filter_by(user_id=user.id).subquery()
+    saved_customer=(db.query(Customer)
+        .filter(Customer.account_id==customer.account_id,Customer.is_saved_messages.is_(True))
+        .first())
+    saved_access=bool(saved_customer and can_access(db,user,saved_customer.id))
+    saved_history_state=(saved_customer.history_sync_state or 'pending') if saved_customer else 'missing'
+    if saved_access and saved_customer and saved_history_state in ('pending','offline'):
+        tg.queue_customer_history_sync(saved_customer.account_id,saved_customer.id)
+
+    def count_for(target_id, kind):
+        q=db.query(func.count(Message.id)).filter(Message.customer_id==target_id,~Message.id.in_(hidden_ids))
+        if kind=='photos': q=q.filter(Message.media_type=='image')
+        elif kind=='videos': q=q.filter(Message.media_type=='video')
+        elif kind=='files': q=q.filter(Message.media_type=='file')
+        elif kind=='voice': q=q.filter(Message.media_type.in_(('voice','audio')))
+        elif kind=='links':
+            q=q.filter(or_(Message.body.ilike('%http://%'),Message.body.ilike('%https://%'),
+                           Message.body.ilike('%t.me/%'),Message.body.ilike('%www.%')))
+        return int(q.scalar() or 0)
+
+    counts={
+        'photos':count_for(cid,'photos'),
+        'videos':count_for(cid,'videos'),
+        'files':count_for(cid,'files'),
+        'links':count_for(cid,'links'),
+        'voice':count_for(cid,'voice'),
+        'saved_messages':count_for(saved_customer.id,'all') if saved_access else 0
+    }
+    category=(category or 'photos').lower()
+    target_customer=customer
+    if category=='saved_messages':
+        if not saved_access:
+            raise HTTPException(403,'Saved Messages is available only to the Telegram account owner and authorized administrators.')
+        target_customer=saved_customer
+        history_state=tg.customer_history_status(saved_customer.id).get('status',saved_history_state)
+    q=db.query(Message).filter(Message.customer_id==target_customer.id,~Message.id.in_(hidden_ids))
+    if category=='photos': q=q.filter(Message.media_type=='image')
+    elif category=='videos': q=q.filter(Message.media_type=='video')
+    elif category=='files': q=q.filter(Message.media_type=='file')
+    elif category=='voice': q=q.filter(Message.media_type.in_(('voice','audio')))
+    elif category=='links':
+        q=q.filter(or_(Message.body.ilike('%http://%'),Message.body.ilike('%https://%'),
+                       Message.body.ilike('%t.me/%'),Message.body.ilike('%www.%')))
+    elif category!='saved_messages':
+        raise HTTPException(400,'Unsupported shared item category.')
+
+    total=counts.get(category,0)
+    rows=q.order_by(desc(Message.sent_at),desc(Message.id)).offset(max(0,int(offset))).limit(min(max(int(limit),1),100)).all()
+    items=[]
+    for m in rows:
+        media_available=bool((m.media_path and os.path.isfile(os.path.join(UPLOAD_ROOT,m.media_path))) or m.media_pending)
+        items.append({
+            'id':int(m.id),'kind':m.media_type or '',
+            'sent_at':utc_iso(m.sent_at),
+            'sender':m.sender_label or ('Agent' if m.direction=='out' else 'Customer'),
+            'text':redact(m.body,hide_telegram_usernames=not target_customer.is_saved_messages) if user.role not in ('admin','superadmin') else m.body,
+            'media_available':media_available,
+            'media_url':f'/api/messages/{m.id}/media' if media_available else None
+        })
+    return {
+        'counts':counts,'category':category,'items':items,'total':total,
+        'offset':max(0,int(offset)),'next_offset':max(0,int(offset))+len(rows),
+        'has_more':max(0,int(offset))+len(rows)<total,
+        'history_status':history_state,
+        'history_error':customer.history_sync_error or ''
+    }
+
 @app.get('/api/customers/{cid}/messages/sync-status')
 def customer_messages_sync_status(cid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
     customer = db.get(Customer, cid)
