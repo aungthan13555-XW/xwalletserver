@@ -10,7 +10,7 @@ from telethon.errors import (
 from sqlalchemy.exc import IntegrityError
 from .config import settings
 from .db import SessionLocal
-from .models import TgAccount, Customer, Message, TelegramLoginChallenge, Assignment, ReadState
+from .models import TgAccount, Customer, Message, TelegramLoginChallenge
 from .security import encrypt_session, decrypt_session
 
 _clients: dict[int, TelegramClient] = {}
@@ -108,7 +108,9 @@ def message_media_kind(message):
         return 'image'
     if getattr(message, 'video', None) or getattr(message, 'video_note', None):
         return 'video'
-    if getattr(message, 'voice', None) or getattr(message, 'audio', None):
+    if getattr(message, 'voice', None):
+        return 'voice'
+    if getattr(message, 'audio', None):
         return 'audio'
     file_info = getattr(message, 'file', None)
     mime = (getattr(file_info, 'mime_type', None) or '').lower()
@@ -620,73 +622,39 @@ def attach_handlers(account_id: int, client: TelegramClient):
 
     @client.on(events.Raw)
     async def on_read_receipt(update):
-        # Inbox updates mean the linked Telegram account has viewed incoming
-        # customer messages; outbox updates mean the recipient read our messages.
+        # Telegram sends UpdateReadHistoryOutbox when the recipient has read
+        # our outgoing messages. Never infer this from local chat opening.
         try:
-            update_name=type(update).__name__
-            is_inbox=update_name=='UpdateReadHistoryInbox'
-            is_outbox=update_name=='UpdateReadHistoryOutbox'
-            if not (is_inbox or is_outbox):
+            if not isinstance(update, types.UpdateReadHistoryOutbox):
                 return
-            peer_id=str(utils.get_peer_id(update.peer))
-            max_message_id=int(update.max_id or 0)
-            if max_message_id<=0:
+            peer_id = str(utils.get_peer_id(update.peer))
+            max_message_id = int(update.max_id or 0)
+            if max_message_id <= 0:
                 return
             with SessionLocal() as db:
-                customer=db.query(Customer).filter_by(
-                    account_id=account_id,telegram_peer_id=peer_id
+                customer = db.query(Customer).filter_by(
+                    account_id=account_id, telegram_peer_id=peer_id
                 ).first()
                 if not customer:
                     return
-                changed=False
-                if is_inbox:
-                    candidates=db.query(Message.id,Message.telegram_message_id).filter(
-                        Message.customer_id==customer.id,Message.direction=='in'
-                    ).all()
-                    local_cursor=0
-                    for local_id,telegram_id in candidates:
-                        try:
-                            if int(telegram_id)<=max_message_id:
-                                local_cursor=max(local_cursor,int(local_id))
-                        except (TypeError,ValueError):
-                            continue
-                    if local_cursor>0:
-                        employee_ids={row[0] for row in db.query(Assignment.user_id).filter_by(
-                            customer_id=customer.id,active=True
-                        ).all()}
-                        account_owner=db.query(TgAccount.assigned_user_id).filter(
-                            TgAccount.id==customer.account_id
-                        ).scalar()
-                        if account_owner:
-                            employee_ids.add(int(account_owner))
-                        for employee_id in employee_ids:
-                            state=db.query(ReadState).filter_by(
-                                customer_id=customer.id,user_id=employee_id
-                            ).first()
-                            if state is None:
-                                db.add(ReadState(customer_id=customer.id,user_id=employee_id,
-                                                 last_read_message_id=local_cursor))
-                                changed=True
-                            elif int(state.last_read_message_id or 0)<local_cursor:
-                                state.last_read_message_id=local_cursor
-                                changed=True
-                if is_outbox:
-                    rows=db.query(Message).filter(
-                        Message.customer_id==customer.id,
-                        Message.direction=='out',
-                        Message.read_by_recipient.is_(False)
-                    ).all()
-                    for row in rows:
-                        try:
-                            if int(row.telegram_message_id)<=max_message_id:
-                                row.read_by_recipient=True
-                                changed=True
-                        except (TypeError,ValueError):
-                            continue
+                rows = db.query(Message).filter(
+                    Message.customer_id == customer.id,
+                    Message.direction == 'out',
+                    Message.read_by_recipient.is_(False)
+                ).all()
+                changed = False
+                for row in rows:
+                    try:
+                        if int(row.telegram_message_id) <= max_message_id:
+                            row.read_by_recipient = True
+                            changed = True
+                    except (TypeError, ValueError):
+                        continue
                 if changed:
                     db.commit()
         except Exception as exc:
             _log_throttled(f'read-receipt-{account_id}', 'telegram read receipt handler failed:', account_id, type(exc).__name__, str(exc)[:160])
+
 
 async def collect_dialogs(client: TelegramClient):
     """Collect main and archived folders and explicitly include Saved Messages.
@@ -1193,95 +1161,6 @@ async def restore_clients():
 
 def _account_send_semaphore(account_id: int):
     return _ACCOUNT_SEND_SEMAPHORES.setdefault(account_id, asyncio.Semaphore(3))
-
-
-
-async def refresh_customer_read_receipts(account_id: int, peer_id: str) -> int:
-    """Refresh Telegram's authoritative inbox/outbox read watermarks into CRM state."""
-    client=_clients.get(int(account_id))
-    if not client or not client.is_connected():
-        return 0
-    try:
-        dialogs=await client.get_dialogs(limit=1000)
-        target_peer=str(peer_id)
-        inbox_watermark=0
-        outbox_watermark=0
-        for dialog in dialogs:
-            try:
-                if str(utils.get_peer_id(dialog.entity))==target_peer:
-                    inbox_watermark=int(getattr(dialog,'read_inbox_max_id',0) or 0)
-                    outbox_watermark=int(getattr(dialog,'read_outbox_max_id',0) or 0)
-                    break
-            except Exception:
-                continue
-        changed=0
-        with SessionLocal() as db:
-            customer=db.query(Customer).filter_by(
-                account_id=int(account_id),telegram_peer_id=target_peer
-            ).first()
-            if not customer:
-                return 0
-
-            # Telegram read_inbox_max_id means the linked account has already
-            # viewed incoming messages. Translate Telegram message IDs to our
-            # local Message IDs and advance each actively assigned employee's
-            # durable ReadState so the CRM unread badge matches Telegram.
-            if inbox_watermark>0:
-                # Filter by Telegram's watermark without assuming local and
-                # Telegram message IDs are numerically identical.
-                candidates=db.query(Message.id,Message.telegram_message_id).filter(
-                    Message.customer_id==customer.id,
-                    Message.direction=='in'
-                ).all()
-                local_read_cursor=0
-                for local_id,telegram_id in candidates:
-                    try:
-                        if int(telegram_id)<=inbox_watermark:
-                            local_read_cursor=max(local_read_cursor,int(local_id))
-                    except (TypeError,ValueError):
-                        continue
-                if local_read_cursor>0:
-                    employee_ids={row[0] for row in db.query(Assignment.user_id).filter_by(
-                        customer_id=customer.id,active=True
-                    ).all()}
-                    account_owner=db.query(TgAccount.assigned_user_id).filter(
-                        TgAccount.id==customer.account_id
-                    ).scalar()
-                    if account_owner:
-                        employee_ids.add(int(account_owner))
-                    for employee_id in employee_ids:
-                        state=db.query(ReadState).filter_by(
-                            customer_id=customer.id,user_id=employee_id
-                        ).first()
-                        if state is None:
-                            db.add(ReadState(customer_id=customer.id,user_id=employee_id,
-                                             last_read_message_id=local_read_cursor))
-                            changed+=1
-                        elif int(state.last_read_message_id or 0)<local_read_cursor:
-                            state.last_read_message_id=local_read_cursor
-                            changed+=1
-
-            # Telegram read_outbox_max_id means the recipient has read messages
-            # sent by this linked account; preserve the existing double-check sync.
-            if outbox_watermark>0:
-                rows=db.query(Message).filter(
-                    Message.customer_id==customer.id,
-                    Message.direction=='out',
-                    Message.read_by_recipient.is_(False)
-                ).all()
-                for row in rows:
-                    try:
-                        if int(row.telegram_message_id)<=outbox_watermark:
-                            row.read_by_recipient=True
-                            changed+=1
-                    except (TypeError,ValueError):
-                        continue
-            if changed:
-                db.commit()
-        return changed
-    except Exception as exc:
-        _log_throttled(f'read-receipt-refresh-{account_id}', 'telegram read receipt refresh failed:', int(account_id), type(exc).__name__, str(exc)[:160])
-        return 0
 
 
 async def acknowledge_customer_read(account_id: int, peer_id: str, max_message_id: int) -> bool:
