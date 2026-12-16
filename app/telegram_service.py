@@ -10,7 +10,7 @@ from telethon.errors import (
 from sqlalchemy.exc import IntegrityError
 from .config import settings
 from .db import SessionLocal
-from .models import TgAccount, Customer, Message, TelegramLoginChallenge
+from .models import TgAccount, Customer, Message, TelegramLoginChallenge, Assignment, ReadState, CustomerUserState
 from .security import encrypt_session, decrypt_session
 
 _clients: dict[int, TelegramClient] = {}
@@ -613,6 +613,51 @@ async def _process_incoming_message(account_id: int, event):
     except Exception as e:
         _log_throttled(f'message-handler-{account_id}', 'telegram message handler failed:', account_id, type(e).__name__, str(e)[:160])
 
+def _apply_telegram_inbox_read_watermark(db, customer: Customer, telegram_max_id: int) -> bool:
+    """Mirror Telegram's read-inbox watermark into each employee workspace."""
+    if not customer or int(telegram_max_id or 0) <= 0:
+        return False
+    incoming = db.query(Message.id, Message.telegram_message_id).filter(
+        Message.customer_id == customer.id,
+        Message.direction == 'in'
+    ).all()
+    local_cursor = 0
+    for local_id, telegram_id in incoming:
+        try:
+            if int(telegram_id) <= int(telegram_max_id):
+                local_cursor = max(local_cursor, int(local_id))
+        except (TypeError, ValueError):
+            continue
+    if local_cursor <= 0:
+        return False
+
+    if customer.is_saved_messages:
+        account = db.get(TgAccount, customer.account_id)
+        user_ids = [int(account.assigned_user_id)] if account and account.assigned_user_id else []
+    else:
+        user_ids = [int(row[0]) for row in db.query(Assignment.user_id).filter(
+            Assignment.customer_id == customer.id,
+            Assignment.active.is_(True)
+        ).all()]
+
+    changed = False
+    for user_id in set(user_ids):
+        state = db.query(ReadState).filter_by(customer_id=customer.id, user_id=user_id).first()
+        if state is None:
+            db.add(ReadState(customer_id=customer.id, user_id=user_id, last_read_message_id=local_cursor))
+            changed = True
+        elif int(state.last_read_message_id or 0) < local_cursor:
+            state.last_read_message_id = local_cursor
+            changed = True
+        user_state = db.query(CustomerUserState).filter_by(customer_id=customer.id, user_id=user_id).first()
+        if user_state and user_state.manual_unread:
+            user_state.manual_unread = False
+            changed = True
+    if changed:
+        db.commit()
+    return changed
+
+
 def attach_handlers(account_id: int, client: TelegramClient):
     @client.on(events.NewMessage)
     async def on_message(event):
@@ -622,21 +667,30 @@ def attach_handlers(account_id: int, client: TelegramClient):
 
     @client.on(events.Raw)
     async def on_read_receipt(update):
-        # Telegram sends UpdateReadHistoryOutbox when the recipient has read
-        # our outgoing messages. Never infer this from local chat opening.
+        # Telegram sends Inbox updates when the connected account reads incoming
+        # customer messages, and Outbox updates when the customer reads our replies.
         try:
-            if not isinstance(update, types.UpdateReadHistoryOutbox):
+            inbox_update = isinstance(update, (types.UpdateReadHistoryInbox, types.UpdateReadChannelInbox))
+            outbox_update = isinstance(update, (types.UpdateReadHistoryOutbox, types.UpdateReadChannelOutbox))
+            if not inbox_update and not outbox_update:
                 return
-            peer_id = str(utils.get_peer_id(update.peer))
-            max_message_id = int(update.max_id or 0)
+            max_message_id = int(getattr(update, 'max_id', 0) or 0)
             if max_message_id <= 0:
                 return
+            if hasattr(update, 'peer'):
+                peer_id = str(utils.get_peer_id(update.peer))
+            else:
+                peer_id = str(utils.get_peer_id(types.PeerChannel(int(update.channel_id))))
             with SessionLocal() as db:
                 customer = db.query(Customer).filter_by(
                     account_id=account_id, telegram_peer_id=peer_id
                 ).first()
                 if not customer:
                     return
+                if inbox_update:
+                    _apply_telegram_inbox_read_watermark(db, customer, max_message_id)
+                    return
+
                 rows = db.query(Message).filter(
                     Message.customer_id == customer.id,
                     Message.direction == 'out',
@@ -679,6 +733,7 @@ async def collect_dialogs(client: TelegramClient):
                 entity=item.entity,
                 folder_id=int(getattr(item, 'folder_id', folder) or folder),
                 read_outbox_max_id=int(getattr(getattr(item, 'dialog', None), 'read_outbox_max_id', getattr(item, 'read_outbox_max_id', 0)) or 0),
+                read_inbox_max_id=int(getattr(getattr(item, 'dialog', None), 'read_inbox_max_id', getattr(item, 'read_inbox_max_id', 0)) or 0),
                 is_saved_messages=False
             )
 
@@ -693,6 +748,7 @@ async def collect_dialogs(client: TelegramClient):
                 entity=me,
                 folder_id=2,
                 read_outbox_max_id=0,
+                read_inbox_max_id=0,
                 is_saved_messages=True
             )
     except Exception as exc:
@@ -804,6 +860,12 @@ async def sync_dialogs(account_id: int, client: TelegramClient, sync_messages: b
                         continue
                 if changed:
                     db.commit()
+        inbox_read_max_id = int(getattr(dialog, 'read_inbox_max_id', 0) or 0)
+        if inbox_read_max_id > 0:
+            with SessionLocal() as db:
+                customer_row = db.get(Customer, customer_id)
+                if customer_row:
+                    _apply_telegram_inbox_read_watermark(db, customer_row, inbox_read_max_id)
 
         # Queue photos separately. Customer names/IDs are indexed first so staff
         # can start working while slower Telegram photo downloads continue.
@@ -842,11 +904,19 @@ async def sync_dialogs(account_id: int, client: TelegramClient, sync_messages: b
             for dialog in dialogs
             if int(getattr(dialog, 'read_outbox_max_id', 0) or 0) > 0
         }
-        if watermarks:
+        inbox_watermarks = {
+            str(dialog.id): int(getattr(dialog, 'read_inbox_max_id', 0) or 0)
+            for dialog in dialogs
+            if int(getattr(dialog, 'read_inbox_max_id', 0) or 0) > 0
+        }
+        if watermarks or inbox_watermarks:
             with SessionLocal() as db:
                 customer_rows = db.query(Customer).filter_by(account_id=account_id).all()
                 changed = False
                 for customer in customer_rows:
+                    inbox_watermark = inbox_watermarks.get(str(customer.telegram_peer_id), 0)
+                    if inbox_watermark > 0:
+                        _apply_telegram_inbox_read_watermark(db, customer, inbox_watermark)
                     watermark = watermarks.get(str(customer.telegram_peer_id), 0)
                     if watermark <= 0:
                         continue

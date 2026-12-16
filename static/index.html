@@ -945,7 +945,7 @@ function applyMediaPreview(msg,url){
  const target=$('media-'+msg.id);if(!target)return;
  if(msg.media_kind==='image')target.innerHTML=`<img class="media-preview media-preview-clickable" src="${url}" alt="Telegram photo" loading="lazy" role="button" tabindex="0" title="Click to view full size" onclick="openMessageMedia(${msg.id},'image')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMessageMedia(${msg.id},'image')}">`;
  else if(msg.media_kind==='video')target.innerHTML=`<div class="media-preview-video-wrap"><video class="media-preview" src="${url}" controls playsinline preload="metadata" title="Click to open video" onclick="openMessageMedia(${msg.id},'video')"></video><button type="button" class="media-preview-expand" title="Open video" aria-label="Open video" onclick="openMessageMedia(${msg.id},'video')">⛶</button></div>`;
- else if(msg.media_kind==='audio'||msg.media_kind==='voice')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio><div class="voice-transcript" id="voice-transcript-${msg.id}">${msg.transcript?`<b>Original transcript</b><div>${esc(msg.transcript)}</div>`:'Voice transcript and translation will appear here.'}</div><div class="voice-translation-controls"><select id="voice-target-${msg.id}" aria-label="Translation language"><option value="en">English</option><option value="zh">中文</option><option value="my">မြန်မာ</option></select><button class="secondary transcribe-button" onclick="transcribeVoice(${msg.id},this)">Transcribe & Translate (Offline)</button></div>`;
+ else if(msg.media_kind==='audio'||msg.media_kind==='voice')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio>${msg.transcript?`<div class="voice-transcript"><b>Transcript</b><div>${esc(msg.transcript)}</div></div>`:''}`;
  else target.innerHTML=`<a href="${url}" target="_blank" rel="noopener">Open attachment</a>`;
 }
 async function hydrateMessageMedia(ms){
@@ -971,26 +971,6 @@ async function hydrateMessageMedia(ms){
  await Promise.all(Array.from({length:Math.min(2,pending.length)},()=>mediaWorker()));
 }
 window.addEventListener('pagehide',()=>{for(const url of mediaObjectUrls)URL.revokeObjectURL(url);mediaObjectUrls=[];mediaPreviewCache.clear();});
-async function transcribeVoice(messageId,button){
- const old=button.textContent;button.disabled=true;button.textContent='Processing locally…';
- try{
-  const target=$('voice-target-'+messageId)?.value||'en';
-  const result=await api('/messages/'+messageId+'/transcribe?target_language='+encodeURIComponent(target),{method:'POST'});
-  const panel=$('voice-transcript-'+messageId);
-  if(panel){
-   panel.replaceChildren();
-   const originalTitle=document.createElement('b');originalTitle.textContent='Original transcript ('+(result.source_language||'detected')+')';
-   const originalBody=document.createElement('div');originalBody.textContent=result.transcript||'';
-   const translatedTitle=document.createElement('b');translatedTitle.textContent='Translation ('+({en:'English',zh:'中文',my:'မြန်မာ'}[result.target_language]||result.target_language)+')';
-   translatedTitle.style.display='block';translatedTitle.style.marginTop='7px';
-   const translatedBody=document.createElement('div');translatedBody.textContent=result.translated||'';
-   panel.append(originalTitle,originalBody,translatedTitle,translatedBody);
-  }
-  button.textContent='Translate again (Offline)';
- }catch(e){showModal('Local voice translation unavailable',e.message,true);button.textContent=old}
- finally{button.disabled=false}
-}
-
 let activeMessageLoad=0;
 
 const customerMessageMemoryCache = new Map();
@@ -1444,6 +1424,13 @@ async function openCenterNoticeCustomer(){
  const id=centerNoticeCustomerId;dismissCenterNotice();
  if(id){try{await openCustomer(id)}catch(e){showModal('无法打开客户',e.message,true)}}
 }
+function forwardFailureMessage(error){
+ const message=String(error?.message||error||'');
+ if(/<!doctype html|<html|cloudflare|bad gateway|error code 502/i.test(message)){
+  return 'Telegram forwarding is temporarily unavailable (HTTP 502). Please try again shortly. No local message history was changed.';
+ }
+ return message.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()||'Forward failed. Please try again.';
+}
 async function forwardMessage(messageId){
  const source=customers.find(c=>c.id===activeCustomer);
  const targets=customers.filter(c=>c.id!==activeCustomer && source && c.account_id===source.account_id);
@@ -1451,11 +1438,11 @@ async function forwardMessage(messageId){
  showModal('Forward message','选择同一个 Telegram 账号下的目标客户。',false,
   '<label>转发到</label><select id="forward-target">'+targets.map(c=>`<option value="${c.id}">${esc(c.alias)}</option>`).join('')+'</select>');
  $('modal-confirm').textContent='转发';
- $('modal-confirm').onclick=async()=>{try{await api('/messages/'+messageId+'/forward',{method:'POST',body:JSON.stringify({target_customer_id:Number($('forward-target').value)})});showModal('转发成功','消息已转发到所选 Telegram 客户。');}catch(e){showModal('转发失败',e.message,true)}};
+ $('modal-confirm').onclick=async()=>{try{await api('/messages/'+messageId+'/forward',{method:'POST',body:JSON.stringify({target_customer_id:Number($('forward-target').value)})});showModal('转发成功','消息已转发到所选 Telegram 客户。');}catch(e){showModal('转发失败',forwardFailureMessage(e),true)}};
 }
 async function forwardSelectedChatMessages(){
  const ids=Array.from(selectedChatMessageIds);if(!ids.length)return;const source=customers.find(c=>Number(c.id)===Number(activeCustomer));const targets=customers.filter(c=>Number(c.id)!==Number(activeCustomer)&&source&&Number(c.account_id)===Number(source.account_id));if(!targets.length)return showModal('No forwarding targets','There are no other accessible customers under this Telegram account.',true);
- showModal('Forward selected messages',`Select a Telegram chat to forward ${ids.length} selected message(s).`,false,'<label>Forward to</label><select id="forward-target">'+targets.map(c=>`<option value="${c.id}">${esc(c.alias)}</option>`).join('')+'</select>');$('modal-confirm').textContent='Forward';$('modal-confirm').onclick=async()=>{const target=Number($('forward-target').value);try{for(const id of ids)await api('/messages/'+id+'/forward',{method:'POST',body:JSON.stringify({target_customer_id:target})});clearSelectedChatMessages();showModal('Forward complete',ids.length+' message(s) forwarded to the selected Telegram chat.');}catch(e){showModal('Forward failed',e.message,true)}};
+ showModal('Forward selected messages',`Select a Telegram chat to forward ${ids.length} selected message(s).`,false,'<label>Forward to</label><select id="forward-target">'+targets.map(c=>`<option value="${c.id}">${esc(c.alias)}</option>`).join('')+'</select>');$('modal-confirm').textContent='Forward';$('modal-confirm').onclick=async()=>{const target=Number($('forward-target').value);try{for(const id of ids)await api('/messages/'+id+'/forward',{method:'POST',body:JSON.stringify({target_customer_id:target})});clearSelectedChatMessages();showModal('Forward complete',ids.length+' message(s) forwarded to the selected Telegram chat.');}catch(e){showModal('Forward failed',forwardFailureMessage(e),true)}};
 }
 function openMessageContextMenu(event,messageId,source){event.preventDefault();event.stopPropagation();const card=event.target.closest?.('[data-gallery-message-id]');messageContextTarget={id:Number(messageId),source:source||'chat',customerId:Number(card?.dataset.galleryCustomerId||activeCustomer)};const menu=document.getElementById('message-context-menu');if(!menu)return;const selected=selectedChatMessageIds.has(Number(messageId));menu.querySelector('[data-action=select]').textContent=selected?'✓ Deselect':'☑ Select';menu.style.left=Math.max(8,Math.min(event.clientX,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(event.clientY,window.innerHeight-170))+'px';menu.classList.add('visible');}
 async function messageContextAction(action){const target=messageContextTarget;const menu=document.getElementById('message-context-menu');menu?.classList.remove('visible');if(!target)return;const id=target.id;if(action==='select'){messageSelectionMode=true;toggleSelectedChatMessage(id);return;}if(action==='forward'){if(!selectedChatMessageIds.has(id)){selectedChatMessageIds.clear();selectedChatMessageIds.add(id);}return forwardSelectedChatMessages();}if(action==='go'){await goToCustomerMessage(target.customerId||activeCustomer,id);}}
@@ -1785,7 +1772,7 @@ async function loadAdmin(){
   if(previous && currentCustomerAccounts.some(a=>String(a.id)===previous))selector.value=previous;
   else if(currentCustomerAccounts.length)selector.value=String(currentCustomerAccounts[0].id);
   else selector.value='';
-  const employeeFilter=$('customer-employee-filter');if(employeeFilter&&employeeFilter.value){const linked=data['Telegram 连接账号'].find(a=>String(a.assigned_user_id||'')===employeeFilter.value);if(linked)selector.value=String(linked.id);}
+  // Keep the explicitly selected Telegram account stable; employee lookup only changes it on an explicit user selection.
   loadAdminCustomers().catch(err=>console.warn('Customer list refresh failed:',err));
  }
  if(data['Telegram 连接账号']){
@@ -2036,16 +2023,20 @@ function bulkAssignEmployeeChanged(){
  if(current&&options.some(a=>String(a.id)===current))select.value=current;
  else if(options.length===1)select.value=String(options[0].id);
 }
+let adminCustomerLoadSequence=0;
 async function loadAdminCustomers(){
  const selector=$('customer-account-filter');if(!selector)return;
+ const requestSequence=++adminCustomerLoadSequence;
  const account=selector.value;
  if(!account){$('customers').innerHTML='<p class="muted">请先选择一个 Telegram 连接账号。</p>';return;}
  const linkedAccount=(window.xwalletTelegramAccounts||[]).find(a=>String(a.id)===String(account));
  if(linkedAccount&&$('customer-employee-filter'))$('customer-employee-filter').value=linkedAccount.assigned_user_id?String(linkedAccount.assigned_user_id):'';
  try{
   const data=await api('/admin/customers?account_id='+encodeURIComponent(account));
+  if(requestSequence!==adminCustomerLoadSequence||String($('customer-account-filter')?.value||'')!==String(account))return;
   const assignmentRoles=me?.role==='superadmin'?['employee','chatting','finding','online_service']:['employee','chatting','finding'];
   const employeeChoices=hasPermission('customers.assign')?(await api('/admin/users')).filter(u=>u.active && assignmentRoles.includes(u.role)):[];
+  if(requestSequence!==adminCustomerLoadSequence||String($('customer-account-filter')?.value||'')!==String(account))return;
   $('bulk-employee').innerHTML='<option value="">Select employee for bulk assignment</option>'+employeeChoices.map(u=>`<option value="${u.id}">${esc(u.username)} · User ID ${u.public_id||'------'} · ${u.role}</option>`).join('');$('bulk-employee').onchange=bulkAssignEmployeeChanged;if(!$('bulk-employee-account'))$('bulk-employee').insertAdjacentHTML('afterend','<select id="bulk-employee-account" aria-label="Employee bound Telegram account"><option value="">Select customer Telegram account</option></select>');bulkAssignEmployeeChanged();const batch=$('bulk-employee')?.closest('.batch-toolbar');if(batch)batch.classList.toggle('permission-hidden',!hasPermission('customers.assign'));const syncSelected=$('customer-account-filter')?.parentElement?.querySelector('button');if(syncSelected)syncSelected.classList.toggle('permission-hidden',!hasPermission('telegram.sync'));
   window.xwalletAdminCustomerRows=data;
   $('customers').innerHTML=data.map(c=>{

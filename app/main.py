@@ -2697,6 +2697,8 @@ async def forward_chat_message(mid:int, data:ForwardIn, db:Session=Depends(get_d
         raise HTTPException(400,'Messages can only be forwarded between customers connected to the same Telegram account.')
     account_id, source_peer, target_peer = source.account_id, source.telegram_peer_id, target.telegram_peer_id
     source_tg_message_id, source_body, source_media = source_msg.telegram_message_id, source_msg.body, source_msg.media_path
+    if not str(source_tg_message_id or '').strip().isdigit():
+        raise HTTPException(400, 'This message is not linked to a Telegram message and cannot be forwarded.')
     target_id, sender_name = target.id, user.username
     db.close()
     source_snapshot = type('CustomerSnapshot', (), {'telegram_peer_id': source_peer})()
@@ -2711,7 +2713,10 @@ async def forward_chat_message(mid:int, data:ForwardIn, db:Session=Depends(get_d
                 write_db.add(row);write_db.commit()
         return {'ok':True,'target_customer_id':target_id}
     except Exception as exc:
-        raise HTTPException(502,'Telegram forward failed: '+str(exc)[:240])
+        detail = str(exc).strip()
+        if '<html' in detail.lower() or '<!doctype' in detail.lower():
+            detail = 'Telegram forwarding service temporarily unavailable. Please retry shortly.'
+        raise HTTPException(502,'Telegram forward failed: '+detail[:180])
 
 @app.get('/api/customers/{cid}/workspace-state')
 def get_customer_workspace_state(cid: int, target_user_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)):
