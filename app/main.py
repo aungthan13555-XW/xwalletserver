@@ -2355,7 +2355,7 @@ def customer_shared_items(cid:int, category:str='photos', limit:int=60, offset:i
     for m in rows:
         media_available=bool((m.media_path and os.path.isfile(os.path.join(UPLOAD_ROOT,m.media_path))) or m.media_pending)
         items.append({
-            'id':int(m.id),'kind':m.media_type or '',
+            'id':int(m.id),'customer_id':int(target_customer.id),'kind':m.media_type or '',
             'sent_at':utc_iso(m.sent_at),
             'sender':m.sender_label or ('Agent' if m.direction=='out' else 'Customer'),
             'text':redact(m.body,hide_telegram_usernames=not target_customer.is_saved_messages) if user.role not in ('admin','superadmin') else m.body,
