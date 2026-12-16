@@ -185,7 +185,7 @@ body::before,body::after{display:none!important}
 @media(max-width:600px){#message-media-lightbox{padding:8px}#message-media-lightbox-content img,#message-media-lightbox-content video{max-width:98vw;max-height:84vh}}
 .bubble audio{width:min(420px,100%)}
 .voice-transcript{margin-top:8px;padding:8px 10px;border-left:3px solid #4c8df6;background:rgba(90,130,190,.12);border-radius:6px;white-space:pre-wrap;line-height:1.5}
-.voice-translation-controls{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:7px}.voice-translation-controls select{max-width:150px;min-height:34px;background:#1b2940;color:inherit;border:1px solid #38577e;border-radius:8px;padding:6px 9px}.voice-translation-controls button{margin-top:0!important}.transcribe-button{margin-top:7px!important;min-height:30px!important;padding:5px 10px!important;font-size:12px!important}
+.transcribe-button{margin-top:7px!important;min-height:30px!important;padding:5px 10px!important;font-size:12px!important}
 @media(max-width:850px){.chatlayout{height:auto;min-height:0}.chatlayout>.messages{height:65vh;min-height:440px}.chatlayout #messages{min-height:180px}}
 
 #adminstatus{display:none!important}
@@ -235,10 +235,9 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #customer-media-gallery.visible{display:flex}
 .media-gallery-panel{width:min(1120px,96vw);height:min(86vh,900px);background:#151e2e;border:1px solid #42618c;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 90px #000b}
 .media-gallery-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid #34445d}
-.media-gallery-tabs{display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border,#34445d);overflow-x:auto;overflow-y:hidden;flex:0 0 auto;white-space:nowrap;scrollbar-width:thin;scrollbar-color:var(--top-pill-border,#42618c) var(--card,#151e2e)}
-.media-gallery-tabs button{flex:0 0 auto}
+.media-gallery-tabs{display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid #34445d}
 .media-gallery-tabs button.active{background:#214a83;outline:1px solid #6ea8ff}
-.media-gallery-grid{padding:14px;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;scrollbar-width:thin;scrollbar-color:var(--top-pill-border,#42618c) var(--card,#151e2e)}
+.media-gallery-grid{padding:14px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start}
 .media-gallery-item{position:relative;aspect-ratio:1/1;background:#0c1422;border:1px solid #344b6c;border-radius:10px;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .media-gallery-item img,.media-gallery-item video{width:100%;height:100%;object-fit:cover}
 .media-gallery-item .media-gallery-date{position:absolute;left:0;right:0;bottom:0;padding:18px 7px 6px;background:linear-gradient(transparent,#000b);font-size:10px;color:#fff;pointer-events:none}
@@ -272,18 +271,7 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #customer-media-gallery .media-gallery-item video {display:block;width:100%;height:100%;object-fit:contain!important;background:#080f1b;}
 #customer-media-gallery .media-gallery-item .media-gallery-date {z-index:2;padding:16px 7px 6px;background:linear-gradient(transparent,#000c);}
 @media(max-width:600px){#customer-media-gallery .media-gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#customer-media-gallery .media-gallery-item{height:180px;min-height:180px}}
-#customer-context-menu{display:none;position:fixed;z-index:100900;min-width:210px;padding:6px;background:var(--card,#172332);border:1px solid var(--border,#3a526e);border-radius:10px;box-shadow:0 16px 42px #0009}#customer-context-menu.visible{display:block}#customer-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text,#e6edf7);padding:10px 12px;border-radius:6px}#customer-context-menu button:hover{background:var(--hover,rgba(65,103,157,.28))}.inbox-customer-item.is-pinned{border-left:3px solid #d8ad4d}.inbox-customer-item.is-selected{background:rgba(44,104,175,.28);outline:1px solid rgba(91,151,230,.55)}
-#message-context-menu{display:none;position:fixed;z-index:101000;min-width:190px;padding:6px;background:var(--card,#172235);color:var(--text,#e7edf7);border:1px solid var(--border,#42618c);border-radius:11px;box-shadow:0 18px 48px #000a}
-#message-context-menu.visible{display:block}
-#message-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text,#e7edf7);padding:10px 12px;border-radius:7px}
-#message-context-menu button:hover{background:var(--hover,rgba(65,103,157,.28))}
-.message-select-toolbar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin:0 0 8px;background:var(--card,#172235);border:1px solid var(--border,#42618c);border-radius:9px;color:var(--text,#e7edf7)}
-.message-select-toolbar button{padding:6px 10px}
-.bubble.message-selected,.media-gallery-item.message-selected{outline:2px solid #6ea8ff;background:rgba(48,105,177,.22)}
-.message-jump-highlight{animation:messageJumpFlash 1.8s ease-out}@keyframes messageJumpFlash{0%,35%{outline:3px solid #7eb7ff;box-shadow:0 0 0 5px rgba(74,145,235,.24)}100%{outline:0 solid transparent;box-shadow:none}}
-.media-gallery-item .gallery-select-mark{position:absolute;top:7px;left:7px;z-index:4;width:21px;height:21px;border-radius:50%;display:grid;place-items:center;background:#16253a;border:1px solid #7ba9e8;color:#fff;font-size:13px}
-#customer-media-gallery .media-gallery-panel{background:var(--card,#151e2e);color:var(--text,#e7edf7);border-color:var(--border,#42618c)}
-#customer-media-gallery .media-gallery-head,#customer-media-gallery .media-gallery-tabs,#customer-media-gallery .media-gallery-panel>div:last-child{border-color:var(--border,#34445d)}
+#customer-context-menu{display:none;position:fixed;z-index:100900;min-width:210px;padding:6px;background:#172332;border:1px solid #3a526e;border-radius:10px}#customer-context-menu.visible{display:block}#customer-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e6edf7;padding:10px 12px;border-radius:6px}#customer-context-menu button:hover{background:#2b3b50}.inbox-customer-item.is-pinned{border-left:3px solid #d8ad4d}.inbox-customer-item.is-selected{background:rgba(44,104,175,.28);outline:1px solid rgba(91,151,230,.55)}
 .quota-upgrade-content{padding:18px 4px 8px;color:var(--text,#e7edf7);background:linear-gradient(145deg,rgba(25,36,56,.98),rgba(19,27,43,.98));border:1px solid rgba(91,130,184,.28);border-radius:14px;padding:18px}
 .quota-upgrade-eyebrow{font-size:11px;letter-spacing:2px;font-weight:800;color:#8eb8ff;margin-bottom:14px}
 .quota-upgrade-alert{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid rgba(235,91,91,.42);border-radius:12px;background:linear-gradient(100deg,rgba(145,35,48,.28),rgba(61,42,56,.18));font-size:17px}
@@ -405,6 +393,27 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #xw-ai-send:disabled{opacity:.55;cursor:wait}
 .xw-ai-foot{padding:0 12px 8px;background:#17243a;color:#90a5bf;font-size:10px}
 @media(max-width:600px){#xw-ai-launcher{left:12px;bottom:12px}#xw-ai-panel{left:10px;bottom:68px;width:calc(100vw - 20px);height:min(70dvh,560px)}}
+
+.message-context-menu{position:fixed;z-index:100700;min-width:175px;padding:6px;background:#172438;border:1px solid #42618c;border-radius:10px;box-shadow:0 12px 36px #0009;display:flex;flex-direction:column;gap:3px}
+.message-context-menu button{background:transparent!important;color:#e8f1ff!important;text-align:left;border:0;padding:9px 11px;border-radius:6px;cursor:pointer}
+.message-context-menu button:hover{background:#29496f!important}
+.message-select-wrap{display:inline-flex;align-items:center;margin:0 0 6px 0;opacity:.7}
+.message-select-checkbox{width:16px;height:16px;accent-color:#4d9cff;cursor:pointer}
+.bubble.is-message-selected{outline:2px solid #5da8ff;box-shadow:0 0 0 3px #3d8de533}
+.message-jump-highlight{outline:2px solid #ffc857!important;box-shadow:0 0 0 5px #ffc85733!important}
+.message-selection-toolbar{position:fixed;z-index:100600;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 14px;background:#172438;border:1px solid #42618c;border-radius:12px;box-shadow:0 12px 36px #000a;color:#eaf2ff}
+.message-selection-toolbar button{background:#24558c;color:#fff;border:1px solid #4779b4;border-radius:8px;padding:8px 12px;cursor:pointer}
+.shared-item-row{grid-column:1/-1;padding:13px 15px;background:#172438;border:1px solid #344b6c;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-width:0}
+.shared-item-row:hover{border-color:#6ea8ff;background:#1b2c44}
+.shared-item-kind{font-weight:700;color:#9ecbff}
+.shared-item-text{color:#e2eaf5;overflow-wrap:anywhere;white-space:pre-wrap}
+.shared-item-row small{color:#9aadc5}
+.shared-item-open{color:#8fc4ff;font-size:12px}
+.media-gallery-tabs{overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+.media-gallery-tabs button{flex:0 0 auto}
+.media-gallery-grid{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+@media(max-width:650px){.message-selection-toolbar{width:calc(100vw - 20px);justify-content:center;flex-wrap:wrap;bottom:10px}.message-selection-toolbar button{padding:7px 9px}.media-gallery-tabs{padding:8px;gap:5px}}
+
 </style></head><body><div id="login" class="card" style="max-width:420px;margin:8vh auto"><h1 id="loginbrand">X-WALLET CHATTING</h1><p class="muted">公司客服系统 · 独立员工登录</p><label>用户名</label><input id="username" name="xwallet_login_identity" autocomplete="off" autocapitalize="none" spellcheck="false"><label>密码</label><input id="password" name="xwallet_login_secret" type="password" autocomplete="new-password"><button id="login-button" onclick="login()">登录</button><div id="twofa-step"><label>Google Authenticator 验证码</label><input id="login-2fa-code" inputmode="numeric" autocomplete="one-time-code" placeholder="输入 6 位验证码"><button onclick="verifyLogin2FA()">验证并登录</button></div><p id="loginerr" class="muted"></p></div>
 <div id="app" class="layout hidden"><aside class="side"><h2 id="brandname">X-WALLET SERVER</h2><button id="inboxnav" onclick="show('inbox')">💬 聊天工作台</button><button id="adminnav" onclick="show('admin')">⚙ 管理后台</button><button id="logoutnav" onclick="logout()">退出登录</button><p id="who" class="muted"></p></aside><main class="main"><div class="main-top"><div class="top-actions"><button id="theme-toggle" class="tool-button secondary" onclick="toggleTheme()" title="Light / Dark">☀︎ Light / ☾ Dark</button><button id="language-toggle" class="tool-button secondary" onclick="toggleLanguage()">中文 / English</button><button id="notify-toggle" class="icon-action hidden" onclick="toggleNotifications()" title="Notifications"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notify-count" class="notification-count hidden">0</span></button><button id="sound-toggle" class="icon-action hidden" onclick="toggleSound()" title="Sound on/off" aria-label="Sound on/off"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a5 5 0 0 1 0 6M17.5 6.5a9 9 0 0 1 0 11"/></svg></button><button id="securitybtn" class="secondary" onclick="open2FASettings()">🔐 2FA 安全设置</button><select id="top-telegram-account" class="top-account-select hidden" title="选择 Telegram 账号" onchange="changeTopTelegramAccount(this.value)"><option value="">全部 Telegram 账号</option></select><div id="userpill" class="user-pill"></div><div id="notification-pop" class="notification-pop hidden"><div class="row"><b>Notifications</b><button class="secondary" onclick="clearNotifications()">Clear</button></div><div id="notification-list" class="muted">No new customers.</div></div></div></div><section id="inbox"><h1>聊天工作台</h1><div class="row"><input id="search" placeholder="搜索客户编号 / 昵称" oninput="renderInbox()"><select id="filter" onchange="renderInbox()"><option value="all">全部</option><option value="unread">未读</option><option value="unreplied">未回</option><option value="archived">Archived</option></select><select id="inbox-employee-filter" class="hidden" style="max-width:360px" onchange="changeInboxEmployee(this.value)"><option value="">选择员工账号</option></select><select id="inbox-account-filter" class="hidden" style="max-width:360px" onchange="changeInboxAccount(this.value)"><option value="">选择已绑定的 Telegram 账号</option></select></div><div class="chatlayout"><div class="list" id="inboxlist"></div><div class="messages"><div id="chathead">选择一个客户</div><div id="messages" style="height:48vh;overflow:auto"></div><textarea id="compose" placeholder="输入消息..." rows="3"></textarea><div id="clipboard-preview"></div>
 <div class="chat-tools">
@@ -729,14 +738,10 @@ async function renderInbox(){
    const readCursor=readCursorByCustomer.get(customerId);
    // An explicit server-side Mark as Unread must override this tab's stale
    // local read cursor, otherwise the employee's next inbox poll hides it.
-   const serverReadCursor=Number(item.last_read_message_id||0);
    if(item.manual_unread){
     readCursorByCustomer.delete(customerId);
    }else if(readCursor!==undefined){
-    // Another workspace may have advanced the durable read cursor.
-    if(serverReadCursor>=readCursor){
-     readCursorByCustomer.delete(customerId);
-    }else if(Number(item.last_message_id||0)<=readCursor){
+    if(Number(item.last_message_id||0)<=readCursor){
      item.unread=0;
     }else{
      readCursorByCustomer.delete(customerId);
@@ -870,7 +875,10 @@ async function openTelegramUserInWorkspace(event, accountId, username){
   renderInbox().catch(e=>console.warn('Inbox refresh after opening Telegram user failed:',e.message));
  }catch(e){showModal('无法打开 Telegram 客户',e.message,true);}
 }
+const readReceiptRefreshAt=new Map();
 async function refreshActiveReadReceipts(customerId){
+ const lastRefresh=Number(readReceiptRefreshAt.get(Number(customerId))||0);
+ if(Date.now()-lastRefresh>15000){readReceiptRefreshAt.set(Number(customerId),Date.now());try{await api('/customers/'+customerId+'/read-receipts/refresh',{method:'POST'});}catch(e){console.warn('Telegram read watermark refresh unavailable:',e.message)}}
  const rows=await api('/customers/'+customerId+'/read-receipts');
  for(const row of rows||[]){
   const bubble=document.querySelector('.bubble[data-message-id="'+Number(row.id)+'"]');
@@ -878,24 +886,58 @@ async function refreshActiveReadReceipts(customerId){
   if(checks){checks.textContent=row.read?'✓✓':'✓';checks.title=row.read?'Read by recipient':'Sent';}
  }
 }
-let selectedChatMessageIds=new Set();
-let messageContextTarget=null;
-let messageSelectionMode=false;
-let pendingJumpMessageId=0;
-function renderMessageSelectionToolbar(){
- const galleryVisible=document.getElementById('customer-media-gallery')?.classList.contains('visible');const host=galleryVisible?$('media-gallery-panel-host'):$('messages');if(!host)return;const old=host.querySelector('.message-select-toolbar');if(old)old.remove();
- if(!selectedChatMessageIds.size)return;
-const bar=document.createElement('div');bar.className='message-select-toolbar';bar.innerHTML=`<b>${selectedChatMessageIds.size} selected</b><button type="button" class="secondary" onclick="forwardSelectedChatMessages()">↗ Forward</button><button type="button" class="secondary" onclick="clearSelectedChatMessages()">Cancel</button>`;host.prepend(bar);
+let selectedChatMessageIds=new Set(),messageSelectMode=false;
+function updateMessageSelectionToolbar(){
+ let bar=document.getElementById('message-selection-toolbar');
+ if(!selectedChatMessageIds.size){bar?.remove();return;}
+ if(!bar){bar=document.createElement('div');bar.id='message-selection-toolbar';bar.className='message-selection-toolbar';document.body.appendChild(bar);}
+ bar.innerHTML=`<span>${selectedChatMessageIds.size} selected</span><button onclick="forwardSelectedMessages()">↗ Forward selected</button><button onclick="clearSelectedChatMessages()">Cancel selection</button>`;
 }
-function clearSelectedChatMessages(){messageSelectionMode=false;selectedChatMessageIds.clear();document.querySelectorAll('.bubble.message-selected,.media-gallery-item.message-selected').forEach(x=>x.classList.remove('message-selected'));document.querySelectorAll('.gallery-select-mark').forEach(x=>x.remove());renderMessageSelectionToolbar();}
-function toggleSelectedChatMessage(messageId, card=null){const id=Number(messageId);if(!id)return;if(selectedChatMessageIds.has(id))selectedChatMessageIds.delete(id);else selectedChatMessageIds.add(id);const nodes=document.querySelectorAll('[data-message-id="'+id+'"],[data-gallery-message-id="'+id+'"]');nodes.forEach(node=>node.classList.toggle('message-selected',selectedChatMessageIds.has(id)));if(card){let mark=card.querySelector('.gallery-select-mark');if(selectedChatMessageIds.has(id)&&!mark){mark=document.createElement('span');mark.className='gallery-select-mark';mark.textContent='✓';card.appendChild(mark);}else if(!selectedChatMessageIds.has(id))mark?.remove();}renderMessageSelectionToolbar();}
+function toggleChatMessageSelection(id,checked){
+ const key=Number(id);if(checked){selectedChatMessageIds.add(key);messageSelectMode=true;}else selectedChatMessageIds.delete(key);
+ if(!selectedChatMessageIds.size)messageSelectMode=false;
+ document.querySelectorAll('.bubble[data-message-id]').forEach(el=>{const mid=Number(el.dataset.messageId);el.classList.toggle('is-message-selected',selectedChatMessageIds.has(mid));const cb=el.querySelector('.message-select-checkbox');if(cb)cb.checked=selectedChatMessageIds.has(mid);});
+ updateMessageSelectionToolbar();
+}
+function clearSelectedChatMessages(){selectedChatMessageIds.clear();messageSelectMode=false;document.querySelectorAll('.bubble.is-message-selected').forEach(el=>el.classList.remove('is-message-selected'));document.querySelectorAll('.message-select-checkbox').forEach(cb=>cb.checked=false);updateMessageSelectionToolbar();}
+function openMessageContextMenu(event,messageId){
+ event.preventDefault();event.stopPropagation();
+ document.getElementById('message-context-menu')?.remove();
+ const menu=document.createElement('div');menu.id='message-context-menu';menu.className='message-context-menu';
+ menu.innerHTML=`<button onclick="jumpToChatMessage(${Number(messageId)});closeMessageContextMenu()">Go to Message</button><button onclick="forwardMessage(${Number(messageId)});closeMessageContextMenu()">Forward</button><button onclick="toggleChatMessageSelection(${Number(messageId)},true);closeMessageContextMenu()">Select</button>`;
+ menu.style.left=Math.min(event.clientX,window.innerWidth-190)+'px';menu.style.top=Math.min(event.clientY,window.innerHeight-150)+'px';
+ document.body.appendChild(menu);
+}
+function closeMessageContextMenu(){document.getElementById('message-context-menu')?.remove();}
+document.addEventListener('click',e=>{if(!e.target.closest('#message-context-menu'))closeMessageContextMenu();});
+async function openSharedItemMessage(messageId,customerId){
+ closeCustomerMediaGallery();
+ if(Number(customerId)!==Number(activeCustomer)){
+  try{await openCustomer(Number(customerId));}catch(e){showModal('Unable to open message',e.message,true);return;}
+ }
+ await jumpToChatMessage(Number(messageId));
+}
+async function jumpToChatMessage(messageId){
+ let el=document.querySelector('.bubble[data-message-id="'+Number(messageId)+'"]');
+ if(!el&&activeCustomer){
+  try{const older=await api('/customers/'+activeCustomer+'/messages?before='+(Number(messageId)+1)+'&limit=200');const current=await api('/customers/'+activeCustomer+'/messages?limit=200');const merged=Array.from(new Map([...older,...current].map(m=>[Number(m.id),m])).values()).sort((a,b)=>Number(a.id)-Number(b.id));await renderMessageList(merged);el=document.querySelector('.bubble[data-message-id="'+Number(messageId)+'"]');}catch(e){console.warn('Could not load target message',e);}
+ }
+ if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('message-jump-highlight');setTimeout(()=>el.classList.remove('message-jump-highlight'),1800);}
+}
+async function forwardSelectedMessages(){
+ const ids=Array.from(selectedChatMessageIds);if(!ids.length)return;
+ const source=customers.find(c=>Number(c.id)===Number(activeCustomer));
+ const targets=customers.filter(c=>Number(c.id)!==Number(activeCustomer)&&source&&Number(c.account_id)===Number(source.account_id));
+ if(!targets.length)return showModal('Forward messages','No other accessible customer exists under this Telegram account.',true);
+ showModal('Forward selected messages',`<label>Forward ${ids.length} messages to</label><select id="forward-target">${targets.map(c=>`<option value="${c.id}">${esc(c.alias)}</option>`).join('')}</select>`);
+ $('modal-confirm').textContent='Forward';
+ $('modal-confirm').onclick=async()=>{const target=Number($('forward-target').value);try{for(const id of ids){await api('/messages/'+id+'/forward',{method:'POST',body:JSON.stringify({target_customer_id:target})});}clearSelectedChatMessages();showModal('Forward complete',ids.length+' messages forwarded to the selected Telegram customer.');}catch(e){showModal('Forward failed',e.message,true);}};
+}
 async function renderMessageList(ms){
- $('messages').innerHTML=ms.map(m=>`<div class="bubble ${m.direction==='out'?'out':''} ${selectedChatMessageIds.has(Number(m.id))?'message-selected':''}" data-message-id="${m.id}" oncontextmenu="openMessageContextMenu(event,${m.id},'chat')" onclick="if(messageSelectionMode){event.preventDefault();toggleSelectedChatMessage(${m.id},this)}"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${renderTelegramText(m.text||'',m.source_account_id,true)}</div><div id="media-${m.id}"></div><small class="muted">${formatMyanmar(m.sent_at)} · ${esc(m.sender||'')}${m.direction==='out'?` <span class="telegram-read-checks" title="${m.read_by_recipient?'Read by recipient':'Sent'}">${m.read_by_recipient?'✓✓':'✓'}</span>`:''}</small>${m.direction==='out'?'<div class="chat-tools"><button class="chat-action-pill" onclick="forwardMessage('+m.id+')">↗ Forward</button><button class="chat-action-pill" onclick="deleteMessageForMe('+m.id+')">Delete for me</button><button class="chat-action-pill" onclick="deleteMessageForEveryone('+m.id+')">Delete for everyone</button></div>':''}</div>`).join('');
+ $('messages').innerHTML=ms.map(m=>`<div class="bubble ${m.direction==='out'?'out':''} ${selectedChatMessageIds.has(Number(m.id))?'is-message-selected':''}" data-message-id="${m.id}" oncontextmenu="openMessageContextMenu(event,${m.id})"><label class="message-select-wrap"><input class="message-select-checkbox" type="checkbox" ${selectedChatMessageIds.has(Number(m.id))?'checked':''} onchange="toggleChatMessageSelection(${m.id},this.checked)" aria-label="Select message"></label><div style="white-space:pre-wrap;overflow-wrap:anywhere">${renderTelegramText(m.text||'',m.source_account_id,true)}</div><div id="media-${m.id}"></div><small class="muted">${formatMyanmar(m.sent_at)} · ${esc(m.sender||'')}${m.direction==='out'?` <span class="telegram-read-checks" title="${m.read_by_recipient?'Read by recipient':'Sent'}">${m.read_by_recipient?'✓✓':'✓'}</span>`:''}</small>${m.direction==='out'?'<div class="chat-tools"><button class="chat-action-pill" onclick="forwardMessage('+m.id+')">↗ Forward</button><button class="chat-action-pill" onclick="deleteMessageForMe('+m.id+')">Delete for me</button><button class="chat-action-pill" onclick="deleteMessageForEveryone('+m.id+')">Delete for everyone</button></div>':''}</div>`).join('');
  $('messages').scrollTop=$('messages').scrollHeight;
- if(pendingJumpMessageId){const jump=document.querySelector('.bubble[data-message-id="'+pendingJumpMessageId+'"]');if(jump){jump.scrollIntoView({behavior:'smooth',block:'center'});jump.classList.add('message-jump-highlight');setTimeout(()=>jump.classList.remove('message-jump-highlight'),1800);pendingJumpMessageId=0;}}
- // Reuse media object URLs across customer clicks; never re-download the same file
- // merely because the text conversation was re-rendered.
  hydrateMessageMedia(ms).catch(e=>console.warn('background media hydration failed',e));
+ updateMessageSelectionToolbar();
 }
 async function refreshActiveConversationAfterDelete(){
  const customerId=activeCustomer;if(!customerId)return;
@@ -945,7 +987,7 @@ function applyMediaPreview(msg,url){
  const target=$('media-'+msg.id);if(!target)return;
  if(msg.media_kind==='image')target.innerHTML=`<img class="media-preview media-preview-clickable" src="${url}" alt="Telegram photo" loading="lazy" role="button" tabindex="0" title="Click to view full size" onclick="openMessageMedia(${msg.id},'image')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMessageMedia(${msg.id},'image')}">`;
  else if(msg.media_kind==='video')target.innerHTML=`<div class="media-preview-video-wrap"><video class="media-preview" src="${url}" controls playsinline preload="metadata" title="Click to open video" onclick="openMessageMedia(${msg.id},'video')"></video><button type="button" class="media-preview-expand" title="Open video" aria-label="Open video" onclick="openMessageMedia(${msg.id},'video')">⛶</button></div>`;
- else if(msg.media_kind==='audio'||msg.media_kind==='voice')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio><div class="voice-transcript" id="voice-transcript-${msg.id}">${msg.transcript?`<b>Original transcript</b><div>${esc(msg.transcript)}</div>`:'Voice transcript and translation will appear here.'}</div><div class="voice-translation-controls"><select id="voice-target-${msg.id}" aria-label="Translation language"><option value="en">English</option><option value="zh">中文</option><option value="my">မြန်မာ</option></select><button class="secondary transcribe-button" onclick="transcribeVoice(${msg.id},this)">Transcribe & Translate (Offline)</button></div>`;
+ else if(msg.media_kind==='audio'||msg.media_kind==='voice')target.innerHTML=`<audio src="${url}" controls preload="metadata"></audio>`;
  else target.innerHTML=`<a href="${url}" target="_blank" rel="noopener">Open attachment</a>`;
 }
 async function hydrateMessageMedia(ms){
@@ -972,23 +1014,9 @@ async function hydrateMessageMedia(ms){
 }
 window.addEventListener('pagehide',()=>{for(const url of mediaObjectUrls)URL.revokeObjectURL(url);mediaObjectUrls=[];mediaPreviewCache.clear();});
 async function transcribeVoice(messageId,button){
- const old=button.textContent;button.disabled=true;button.textContent='Processing locally…';
- try{
-  const target=$('voice-target-'+messageId)?.value||'en';
-  const result=await api('/messages/'+messageId+'/transcribe?target_language='+encodeURIComponent(target),{method:'POST'});
-  const panel=$('voice-transcript-'+messageId);
-  if(panel){
-   panel.replaceChildren();
-   const originalTitle=document.createElement('b');originalTitle.textContent='Original transcript ('+(result.source_language||'detected')+')';
-   const originalBody=document.createElement('div');originalBody.textContent=result.transcript||'';
-   const translatedTitle=document.createElement('b');translatedTitle.textContent='Translation ('+({en:'English',zh:'中文',my:'မြန်မာ'}[result.target_language]||result.target_language)+')';
-   translatedTitle.style.display='block';translatedTitle.style.marginTop='7px';
-   const translatedBody=document.createElement('div');translatedBody.textContent=result.translated||'';
-   panel.append(originalTitle,originalBody,translatedTitle,translatedBody);
-  }
-  button.textContent='Translate again (Offline)';
- }catch(e){showModal('Local voice translation unavailable',e.message,true);button.textContent=old}
- finally{button.disabled=false}
+ const old=button.textContent;button.disabled=true;button.textContent='Transcribing…';
+ try{const result=await api('/messages/'+messageId+'/transcribe',{method:'POST'});const target=$('media-'+messageId);if(target){const panel=document.createElement('div');panel.className='voice-transcript';const title=document.createElement('b');title.textContent='Voice transcript';const body=document.createElement('div');body.textContent=result.transcript||'';panel.append(title,body);button.replaceWith(panel)}}
+ catch(e){button.disabled=false;button.textContent=old;showModal('Voice transcription unavailable',e.message,true)}
 }
 
 let activeMessageLoad=0;
@@ -1080,67 +1108,44 @@ function startCustomerHistoryMonitor(id, loadId, initialLastId=0){
  customerHistoryMonitors.set(id,task);
 }
 const customerGalleryObjectUrls=new Map();
-let customerGalleryCustomerId=0,customerGalleryItems=[],customerGalleryFilter='all',customerGalleryOffset=0,customerGalleryHasMore=false,customerGalleryObserver=null,customerGalleryInFlight=new Set();
-function closeCustomerMediaGallery(){const layer=document.getElementById('customer-media-gallery');if(layer)layer.classList.remove('visible');renderMessageSelectionToolbar();}
+let customerGalleryCustomerId=0,customerGalleryItems=[],customerGalleryFilter='photos',customerGalleryOffset=0,customerGalleryHasMore=false,customerGalleryObserver=null,customerGalleryInFlight=new Set();
+function closeCustomerMediaGallery(){const layer=document.getElementById('customer-media-gallery');if(layer)layer.classList.remove('visible');}
+const customerGalleryTabs=[['photos','Photos & Videos'],['links','Shared Links'],['saved_messages','Saved Messages'],['files','Files'],['voice','Voice Messages'],['all','Chat Messages']];
 function ensureCustomerMediaGallery(){
  let layer=document.getElementById('customer-media-gallery');if(layer)return layer;
  layer=document.createElement('div');layer.id='customer-media-gallery';
- layer.innerHTML=`<div class="media-gallery-panel" id="media-gallery-panel-host"><div class="media-gallery-head"><div><b style="font-size:17px">Photos & Videos</b><div id="media-gallery-count" class="muted">Loading history…</div></div><button class="secondary" onclick="closeCustomerMediaGallery()">✕ Close</button></div><div class="media-gallery-tabs" style="flex-wrap:wrap"><button id="media-gallery-photos" class="active" onclick="filterCustomerMediaGallery('photos')">Photos <span id="shared-count-photos">0</span></button><button id="media-gallery-videos" onclick="filterCustomerMediaGallery('videos')">Videos <span id="shared-count-videos">0</span></button><button id="media-gallery-files" onclick="filterCustomerMediaGallery('files')">Files <span id="shared-count-files">0</span></button><button id="media-gallery-links" onclick="filterCustomerMediaGallery('links')">Shared Links <span id="shared-count-links">0</span></button><button id="media-gallery-voice" onclick="filterCustomerMediaGallery('voice')">Voice Messages <span id="shared-count-voice">0</span></button><button id="media-gallery-saved_messages" onclick="filterCustomerMediaGallery('saved_messages')">Saved Messages <span id="shared-count-saved_messages">0</span></button></div><div id="media-gallery-grid" class="media-gallery-grid"><div class="muted">Loading historical media…</div></div><div style="padding:10px 16px;border-top:1px solid #34445d;display:flex;justify-content:center"><button id="media-gallery-more" class="secondary" onclick="loadMoreCustomerMediaGallery()" style="display:none">Load more history</button></div></div>`;
+ layer.innerHTML=`<div class="media-gallery-panel"><div class="media-gallery-head"><div><b id="media-gallery-title" style="font-size:17px">Photos & Videos</b><div id="media-gallery-count" class="muted">Loading history…</div></div><button class="secondary" onclick="closeCustomerMediaGallery()">✕ Close</button></div><div class="media-gallery-tabs">${customerGalleryTabs.map(([key,label])=>`<button id="media-gallery-${key}" onclick="filterCustomerMediaGallery('${key}')">${label}</button>`).join('')}</div><div id="media-gallery-grid" class="media-gallery-grid"></div><div style="padding:10px;text-align:center"><button id="media-gallery-more" class="secondary" style="display:none" onclick="loadMoreCustomerSharedItems()">Load more</button></div></div>`;
  layer.addEventListener('click',e=>{if(e.target===layer)closeCustomerMediaGallery()});document.body.appendChild(layer);return layer;
 }
-async function openCustomerMediaGallery(customerId){
- customerGalleryCustomerId=Number(customerId);customerGalleryFilter='photos';customerGalleryOffset=0;customerGalleryItems=[];customerGalleryHasMore=false;
+async function openCustomerMediaGallery(customerId,category='photos'){
+ customerGalleryCustomerId=Number(customerId);customerGalleryFilter=category;customerGalleryOffset=0;customerGalleryItems=[];customerGalleryHasMore=false;
  const layer=ensureCustomerMediaGallery();layer.classList.add('visible');
- $('media-gallery-grid').innerHTML='<div class="muted">正在从绑定的 Telegram 账号读取完整共享内容…</div>';$('media-gallery-count').textContent='Syncing Telegram history…';
- await loadCustomerSharedCategory('photos',true);
+ $('media-gallery-grid').innerHTML='<div class="muted" style="padding:20px">Loading shared items…</div>';$('media-gallery-count').textContent='Loading…';
+ customerGalleryTabs.forEach(([key,label])=>$('media-gallery-'+key)?.classList.toggle('active',key===category));
+ $('media-gallery-title').textContent=(customerGalleryTabs.find(x=>x[0]===category)||customerGalleryTabs[0])[1];
+ try{await fetchCustomerSharedItems(false);}catch(e){$('media-gallery-grid').innerHTML='<div class="muted" style="padding:20px">'+esc(e.message)+'</div>';$('media-gallery-count').textContent='Unable to load';}
 }
-async function loadCustomerSharedCategory(kind,reset=false){
- if(!customerGalleryCustomerId)return;
- if(reset){customerGalleryItems=[];customerGalleryOffset=0;customerGalleryHasMore=false;}
- customerGalleryFilter=kind;
- ['photos','videos','files','links','voice','saved_messages'].forEach(key=>$('media-gallery-'+key)?.classList.toggle('active',key===kind));
- $('media-gallery-grid').innerHTML='<div class="muted">Loading Telegram '+kind.replace('_',' ')+'…</div>';
- try{
-  const result=await api('/customers/'+customerGalleryCustomerId+'/shared-items?category='+encodeURIComponent(kind)+'&limit=60&offset=0');
-  if(customerGalleryFilter!==kind)return;
-  customerGalleryItems=result.items||[];customerGalleryOffset=Number(result.next_offset)||customerGalleryItems.length;customerGalleryHasMore=!!result.has_more;
-  const counts=result.counts||{};
-  ['photos','videos','files','links','voice','saved_messages'].forEach(key=>{const node=$('shared-count-'+key);if(node)node.textContent=Number(counts[key]||0).toLocaleString();});
-  $('media-gallery-count').textContent=(result.history_status==='completed'?'Telegram synced':'Telegram history: '+(result.history_status||'pending'))+' · '+Number(result.total||0).toLocaleString()+' items';
-  if(result.history_status==='queued'||result.history_status==='running'||result.history_status==='pending'){
-   $('media-gallery-grid').innerHTML='<div class="muted" style="padding:18px">Telegram 历史正在同步。同步完成后会显示完整数量和内容。请稍后切换分类或重新打开。</div>';
-  }else renderCustomerMediaGallery();
-  $('media-gallery-more').style.display=customerGalleryHasMore?'inline-block':'none';
- }catch(e){
-  $('media-gallery-grid').innerHTML='<div class="muted">Telegram shared content unavailable: '+esc(e.message)+'</div>';
-  $('media-gallery-count').textContent='Unable to load Telegram history';
- }
+async function fetchCustomerSharedItems(append){
+ const result=await api('/customers/'+customerGalleryCustomerId+'/shared-items?category='+encodeURIComponent(customerGalleryFilter)+'&limit=200&offset='+(append?customerGalleryOffset:0));
+ if(!append)customerGalleryItems=[];
+ customerGalleryItems=customerGalleryItems.concat(result.items||[]);
+ customerGalleryOffset=Number(result.next_offset)||customerGalleryItems.length;customerGalleryHasMore=!!result.has_more;
+ $('media-gallery-count').textContent=Number(result.total||customerGalleryItems.length)+' items';
+ $('media-gallery-more').style.display=customerGalleryHasMore?'inline-block':'none';
+ renderCustomerMediaGallery();
 }
-function filterCustomerMediaGallery(kind){loadCustomerSharedCategory(kind,true);}
+async function loadMoreCustomerSharedItems(){try{await fetchCustomerSharedItems(true)}catch(e){showModal('Unable to load more items',e.message,true)}}
+function filterCustomerMediaGallery(kind){if(kind===customerGalleryFilter)return;openCustomerMediaGallery(customerGalleryCustomerId,kind);}
 function renderCustomerMediaGallery(){
+ const mediaCategory=['photos','photos_videos'].includes(customerGalleryFilter);
  const list=customerGalleryItems;
- const isMedia=item=>['image','video','audio','voice','file'].includes((item.kind||'').toLowerCase())&&item.media_available;
  $('media-gallery-grid').innerHTML=list.length?list.map(item=>{
-  const kind=(item.kind||'').toLowerCase(),url=customerGalleryObjectUrls.get(String(item.id));
-  const meta=`<div class="media-gallery-date">${esc(formatMyanmar(item.sent_at))} · ${esc(item.sender||'')}</div>`;
-  if(customerGalleryFilter==='links'){
-   const safeText=esc(item.text||'Shared link');
-   const linked=safeText.replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+|t\.me\/[^\s<]+)/gi,raw=>{const href=/^https?:\/\//i.test(raw)?raw:'https://'+raw;return `<a href="${href}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${raw}</a>`;});
-   return `<div class="media-gallery-item ${selectedChatMessageIds.has(Number(item.id))?'message-selected':''}" data-gallery-message-id="${item.id}" data-gallery-customer-id="${item.customer_id||customerGalleryCustomerId}" onclick="if(messageSelectionMode){event.preventDefault();toggleSelectedChatMessage(${item.id},this)}" oncontextmenu="openMessageContextMenu(event,${item.id},'gallery')" style="height:auto;min-height:110px;aspect-ratio:auto;padding:12px;cursor:context-menu"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${linked}</div>${meta}</div>`;
-  }
-  if(customerGalleryFilter==='saved_messages'&&!isMedia(item)){
-   return `<div class="media-gallery-item ${selectedChatMessageIds.has(Number(item.id))?'message-selected':''}" data-gallery-message-id="${item.id}" data-gallery-customer-id="${item.customer_id||customerGalleryCustomerId}" onclick="if(messageSelectionMode){event.preventDefault();toggleSelectedChatMessage(${item.id},this)}" oncontextmenu="openMessageContextMenu(event,${item.id},'gallery')" style="height:auto;min-height:100px;aspect-ratio:auto;padding:12px;cursor:context-menu"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(item.text||'(Media or empty message)')}</div>${meta}</div>`;
-  }
-  const placeholder=kind==='video'?'▶ Video':(kind==='voice'||kind==='audio'?'🎙 Voice message':kind==='file'?'📎 File':'▧ Photo');
-  let content='';
-  if(url&&kind==='image')content=`<img src="${url}" alt="Telegram photo" loading="lazy">`;
-  else if(url&&kind==='video')content=`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`;
-  else if(url&&(kind==='voice'||kind==='audio'))content=`<div style="padding:14px;width:100%" onclick="event.stopPropagation()"><audio src="${url}" controls preload="metadata" style="width:100%"></audio></div>`;
-  else if(url&&kind==='file')content=`<div class="media-gallery-placeholder" onclick="event.stopPropagation()"><a href="${url}" download="telegram-file-${item.id}">📎 Download file</a></div>`;
-  else content=`<div class="media-gallery-placeholder">${placeholder}<br>${item.media_available?'Loading…':'Attachment unavailable'}</div>`;
-  const canOpen=['image','video'].includes(kind);return `<div class="media-gallery-item ${selectedChatMessageIds.has(Number(item.id))?'message-selected':''}" data-gallery-message-id="${item.id}" data-gallery-customer-id="${item.customer_id||customerGalleryCustomerId}" onclick="if(messageSelectionMode){event.preventDefault();toggleSelectedChatMessage(${item.id},this)}" oncontextmenu="openMessageContextMenu(event,${item.id},'gallery')" ${item.media_available?`data-media-id="${item.id}" id="gallery-media-${item.id}" ${canOpen?`onclick="if(messageSelectionMode){event.preventDefault();toggleSelectedChatMessage(${item.id},this)}else openGalleryMedia(${item.id})"`:''}`:'style="cursor:context-menu"'}>${selectedChatMessageIds.has(Number(item.id))?'<span class="gallery-select-mark">✓</span>':''}${content}${meta}</div>`;
- }).join(''):'<div class="muted" style="padding:18px">No Telegram items in this category.</div>';
- observeCustomerGalleryCards();
+  const url=customerGalleryObjectUrls.get(String(item.id));
+  if(mediaCategory)return `<div class="media-gallery-item" data-media-id="${item.id}" id="gallery-media-${item.id}" onclick="openGalleryMedia(${item.id})">${url?(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`):`<div class="media-gallery-placeholder">${item.kind==='image'?'▧ Photo':'▶ Video'}<br>Loading…</div>`}<div class="media-gallery-date">${formatMyanmar(item.sent_at)}</div></div>`;
+  const title=item.kind==='voice'||item.kind==='audio'?'Voice message':item.kind==='file'?'File':item.kind==='saved_messages'?'Saved Message':item.kind||'Message';
+  return `<div class="shared-item-row" onclick="openSharedItemMessage(${item.id},${item.customer_id||customerGalleryCustomerId})"><div class="shared-item-kind">${esc(title)}</div><div class="shared-item-text">${esc(item.text||'Attachment')}</div><small>${formatMyanmar(item.sent_at)} · ${esc(item.sender||'')}</small>${item.media_available?'<span class="shared-item-open">Open attachment</span>':''}</div>`;
+ }).join(''):'<div class="media-gallery-placeholder">No items found in this category.</div>';
+ if(mediaCategory)observeCustomerGalleryCards();
 }
 function observeCustomerGalleryCards(){
  const grid=$('media-gallery-grid');if(!grid)return;
@@ -1160,12 +1165,12 @@ function setCustomerGalleryCardMedia(item,url){
  customerGalleryObjectUrls.set(key,url);
  if(!card)return;
  const date=card.querySelector('.media-gallery-date')?.outerHTML||'';
- card.innerHTML=(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:item.kind==='video'?`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`:(item.kind==='voice'||item.kind==='audio')?`<div style="padding:14px;width:100%" onclick="event.stopPropagation()"><audio src="${url}" controls preload="metadata" style="width:100%"></audio></div>`:`<div class="media-gallery-placeholder" onclick="event.stopPropagation()"><a href="${url}" download="telegram-file-${item.id}">📎 Download file</a></div>`)+date;
+ card.innerHTML=(item.kind==='image'?`<img src="${url}" alt="Telegram photo" loading="lazy">`:`<video src="${url}" muted playsinline preload="metadata"></video><span style="position:absolute;font-size:28px;text-shadow:0 2px 8px #000">▶</span>`)+date;
 }
 function setCustomerGalleryCardError(item){
  const card=document.getElementById('gallery-media-'+item.id);if(!card)return;
  const date=card.querySelector('.media-gallery-date')?.outerHTML||'';
- card.innerHTML=`<div class="media-gallery-placeholder">${item.kind==='video'?'▶ Video':(item.kind==='voice'||item.kind==='audio')?'🎙 Voice message':item.kind==='file'?'📎 File':'▧ Photo'}<br>Could not load<br><button type="button" class="secondary" style="margin-top:7px;padding:5px 10px" onclick="event.stopPropagation();retryCustomerGalleryMedia(${Number(item.id)})">Retry</button></div>`+date;
+ card.innerHTML=`<div class="media-gallery-placeholder">${item.kind==='video'?'▶ Video':'▧ Photo'}<br>Could not load<br><button type="button" class="secondary" style="margin-top:7px;padding:5px 10px" onclick="event.stopPropagation();retryCustomerGalleryMedia(${Number(item.id)})">Retry</button></div>`+date;
 }
 async function loadOneCustomerGalleryMedia(item){
  const key=String(item.id);
@@ -1227,7 +1232,7 @@ function retryCustomerGalleryMedia(messageId){
 }
 async function loadMoreCustomerMediaGallery(){
  const button=$('media-gallery-more');if(!button||!customerGalleryHasMore)return;button.disabled=true;button.textContent='Loading…';
- try{const result=await api('/customers/'+customerGalleryCustomerId+'/shared-items?category='+encodeURIComponent(customerGalleryFilter)+'&limit=60&offset='+customerGalleryOffset);const added=result.items||[];customerGalleryItems.push(...added);customerGalleryOffset=Number(result.next_offset)||customerGalleryOffset+added.length;customerGalleryHasMore=!!result.has_more;$('media-gallery-count').textContent=(result.history_status==='completed'?'Telegram synced':'Telegram history: '+(result.history_status||'pending'))+' · '+Number(result.total||0).toLocaleString()+' items';renderCustomerMediaGallery();}
+ try{const result=await api('/customers/'+customerGalleryCustomerId+'/media?limit=2000&offset='+customerGalleryOffset);const added=result.items||[];customerGalleryItems.push(...added);customerGalleryOffset=Number(result.next_offset)||customerGalleryOffset+added.length;customerGalleryHasMore=!!result.has_more;$('media-gallery-count').textContent=customerGalleryItems.length+' historical photos/videos';renderCustomerMediaGallery();}
  catch(e){showModal('历史媒体加载失败',e.message,true)}finally{button.disabled=false;button.textContent='Load more history';button.style.display=customerGalleryHasMore?'inline-block':'none';}
 }
 function openGalleryMedia(messageId){
@@ -1453,15 +1458,6 @@ async function forwardMessage(messageId){
  $('modal-confirm').textContent='转发';
  $('modal-confirm').onclick=async()=>{try{await api('/messages/'+messageId+'/forward',{method:'POST',body:JSON.stringify({target_customer_id:Number($('forward-target').value)})});showModal('转发成功','消息已转发到所选 Telegram 客户。');}catch(e){showModal('转发失败',e.message,true)}};
 }
-async function forwardSelectedChatMessages(){
- const ids=Array.from(selectedChatMessageIds);if(!ids.length)return;const source=customers.find(c=>Number(c.id)===Number(activeCustomer));const targets=customers.filter(c=>Number(c.id)!==Number(activeCustomer)&&source&&Number(c.account_id)===Number(source.account_id));if(!targets.length)return showModal('No forwarding targets','There are no other accessible customers under this Telegram account.',true);
- showModal('Forward selected messages',`Select a Telegram chat to forward ${ids.length} selected message(s).`,false,'<label>Forward to</label><select id="forward-target">'+targets.map(c=>`<option value="${c.id}">${esc(c.alias)}</option>`).join('')+'</select>');$('modal-confirm').textContent='Forward';$('modal-confirm').onclick=async()=>{const target=Number($('forward-target').value);try{for(const id of ids)await api('/messages/'+id+'/forward',{method:'POST',body:JSON.stringify({target_customer_id:target})});clearSelectedChatMessages();showModal('Forward complete',ids.length+' message(s) forwarded to the selected Telegram chat.');}catch(e){showModal('Forward failed',e.message,true)}};
-}
-function openMessageContextMenu(event,messageId,source){event.preventDefault();event.stopPropagation();const card=event.target.closest?.('[data-gallery-message-id]');messageContextTarget={id:Number(messageId),source:source||'chat',customerId:Number(card?.dataset.galleryCustomerId||activeCustomer)};const menu=document.getElementById('message-context-menu');if(!menu)return;const selected=selectedChatMessageIds.has(Number(messageId));menu.querySelector('[data-action=select]').textContent=selected?'✓ Deselect':'☑ Select';menu.style.left=Math.max(8,Math.min(event.clientX,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(event.clientY,window.innerHeight-170))+'px';menu.classList.add('visible');}
-async function messageContextAction(action){const target=messageContextTarget;const menu=document.getElementById('message-context-menu');menu?.classList.remove('visible');if(!target)return;const id=target.id;if(action==='select'){messageSelectionMode=true;toggleSelectedChatMessage(id);return;}if(action==='forward'){if(!selectedChatMessageIds.has(id)){selectedChatMessageIds.clear();selectedChatMessageIds.add(id);}return forwardSelectedChatMessages();}if(action==='go'){await goToCustomerMessage(target.customerId||activeCustomer,id);}}
-async function goToCustomerMessage(customerId,messageId){const cid=Number(customerId),mid=Number(messageId);if(!cid||!mid)return;pendingJumpMessageId=mid;closeCustomerMediaGallery();if(Number(activeCustomer)!==cid)await openCustomer(cid);let node=document.querySelector('.bubble[data-message-id="'+mid+'"]');if(!node){try{const [before,after]=await Promise.all([api('/customers/'+cid+'/messages?before='+(mid+1)+'&limit=80'),api('/customers/'+cid+'/messages?after='+mid+'&limit=80')]);const merged=[...(before||[]),...(after||[])].filter((m,i,a)=>a.findIndex(x=>Number(x.id)===Number(m.id))===i).sort((a,b)=>Number(a.id)-Number(b.id));if(merged.length){await renderMessageList(merged);await writeCustomerMessageCache(cid,merged);}}catch(e){console.warn('Jump to Telegram message failed:',e.message);}node=document.querySelector('.bubble[data-message-id="'+mid+'"]');}if(node){node.scrollIntoView({behavior:'smooth',block:'center'});node.classList.add('message-jump-highlight');setTimeout(()=>node.classList.remove('message-jump-highlight'),1800);pendingJumpMessageId=0;}else showModal('Message not loaded','This Telegram message is not available in the locally synchronized history yet.',true);}
-document.addEventListener('click',e=>{const menu=document.getElementById('message-context-menu');if(menu&&!menu.contains(e.target))menu.classList.remove('visible')});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('message-context-menu')?.classList.remove('visible');if(messageSelectionMode){messageSelectionMode=false;clearSelectedChatMessages();}}});
 function toggleEmoji(){$('emoji-panel').classList.toggle('hidden')}
 function insertEmoji(emoji){const box=$('compose');box.value+=emoji;box.focus()}
 
@@ -2160,26 +2156,6 @@ async function pollAssignmentNotifications(){
   try{await api('/notifications/read',{method:'POST',body:JSON.stringify({ids:rows.map(n=>n.id)})})}catch(e){console.warn('Could not mark notifications read:',e)}
  }catch(e){console.warn('Assignment notification poll failed:',e)}finally{assignmentPollInFlight=false}
 }
-let notificationAudioUnlocked=false;
-function unlockNotificationAudio(){
- try{
-  const AudioCtx=window.AudioContext||window.webkitAudioContext;
-  if(AudioCtx){
-   const ctx=window.xwalletMessageAudioContext||(window.xwalletMessageAudioContext=new AudioCtx());
-   if(ctx.state==='suspended')ctx.resume().then(()=>{notificationAudioUnlocked=ctx.state==='running'}).catch(()=>{});
-   else notificationAudioUnlocked=ctx.state==='running';
-  }
-  if(window.speechSynthesis&&window.SpeechSynthesisUtterance){
-   const warmup=new SpeechSynthesisUtterance('');warmup.volume=0;window.speechSynthesis.speak(warmup);
-  }
-  if(notificationAudioUnlocked){
-   document.removeEventListener('pointerdown',unlockNotificationAudio,true);
-   document.removeEventListener('keydown',unlockNotificationAudio,true);
-  }
- }catch(e){console.warn('Notification audio unlock failed:',e.message)}
-}
-document.addEventListener('pointerdown',unlockNotificationAudio,true);
-document.addEventListener('keydown',unlockNotificationAudio,true);
 function playCustomerMessageAlert(){
  try{
   const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;
@@ -2192,7 +2168,7 @@ function playCustomerMessageAlert(){
 function speakAssignmentAlert(){
  try{
   if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
-  const synth=window.speechSynthesis;const utter=new SpeechSynthesisUtterance('You have a new customer. Please check your Chat Workspace.');utter.lang='en-US';utter.rate=.96;utter.pitch=1.08;
+  const synth=window.speechSynthesis;const utter=new SpeechSynthesisUtterance('You have a new customer. Please check.');utter.lang='en-US';utter.rate=.96;utter.pitch=1.08;
   let spoken=false;const choose=()=>{if(spoken)return;spoken=true;const voices=synth.getVoices()||[];const female=voices.find(v=>/samantha|victoria|zira|aria|jenny|ava|susan|female|siri.*female/i.test(v.name))||voices.find(v=>/^en[-_]US/i.test(v.lang));if(female)utter.voice=female;synth.speak(utter)};
   synth.cancel();if(synth.getVoices().length)choose();else{synth.onvoiceschanged=()=>{synth.onvoiceschanged=null;choose()};setTimeout(()=>{if(synth.getVoices().length)choose()},800)}
  }catch(e){console.warn('Speech alert unavailable:',e)}
@@ -2296,7 +2272,6 @@ if(localStorage.getItem('xwallet_theme')==='light'){document.body.classList.add(
 if(employeeRoute){$('password').focus()}
 if(token)init();
 </script>
-<div id="message-context-menu" role="menu" aria-label="Message actions"><button type="button" data-action="go" onclick="messageContextAction('go')">◎ Go to message</button><button type="button" data-action="forward" onclick="messageContextAction('forward')">↗ Forward</button><button type="button" data-action="select" onclick="messageContextAction('select')">☑ Select</button></div>
 <div id="customer-context-menu" role="menu" aria-label="Customer actions"><button type="button" onclick="customerMenuAction('archive')">▣ Archive</button><button type="button" onclick="customerMenuAction('pin')">📌 Pin</button><button type="button" onclick="customerMenuAction('unread')">◉ Mark as Unread</button></div>
 
 <div id="center-notice-layer" aria-live="assertive"><div class="center-notice-card"><h3 id="center-notice-title">New notification</h3><p id="center-notice-body"></p><div class="center-notice-actions"><button type="button" class="secondary" onclick="dismissCenterNotice()">关闭</button><button type="button" onclick="openCenterNoticeCustomer()">查看客户</button></div></div></div>
