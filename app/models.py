@@ -108,6 +108,8 @@ class Message(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     sender_label: Mapped[str] = mapped_column(String(120), default='Customer')
     read_by_recipient: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    pin_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     __table_args__ = (UniqueConstraint('customer_id','telegram_message_id', name='uq_message_tg'),)
 
 class MessageUserHide(Base):

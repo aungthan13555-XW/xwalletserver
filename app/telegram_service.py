@@ -1362,6 +1362,26 @@ async def delete_message(account_id: int, peer_id: str, telegram_message_id: int
         return await client.delete_messages(peer, [int(telegram_message_id)], revoke=bool(revoke))
 
 
+async def pin_message(account_id: int, peer_id: str, telegram_message_id: int):
+    """Pin a message in the connected Telegram personal account."""
+    client = _clients.get(int(account_id))
+    if not client or not client.is_connected():
+        raise RuntimeError('Telegram account is offline; reconnect from admin panel')
+    async with _account_send_semaphore(int(account_id)):
+        peer = await client.get_input_entity(int(peer_id))
+        return await client.pin_message(peer, int(telegram_message_id), notify=False)
+
+
+async def unpin_message(account_id: int, peer_id: str, telegram_message_id: int):
+    """Unpin a message in the connected Telegram personal account."""
+    client = _clients.get(int(account_id))
+    if not client or not client.is_connected():
+        raise RuntimeError('Telegram account is offline; reconnect from admin panel')
+    async with _account_send_semaphore(int(account_id)):
+        peer = await client.get_input_entity(int(peer_id))
+        return await client.unpin_message(peer, int(telegram_message_id))
+
+
 async def forward_message(account_id: int, source_customer: Customer, target_customer: Customer, telegram_message_id: str):
     client = _clients.get(account_id)
     if not client or not client.is_connected():

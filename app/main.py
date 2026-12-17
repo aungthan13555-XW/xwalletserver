@@ -87,7 +87,20 @@ def ensure_message_read_receipt_column():
         if 'read_by_recipient' not in columns:
             conn.exec_driver_sql("ALTER TABLE messages ADD COLUMN read_by_recipient BOOLEAN NOT NULL DEFAULT FALSE")
 
+
 ensure_message_read_receipt_column()
+
+# Additive message pin state and stable manual ordering for the chat workspace.
+def ensure_message_pin_columns():
+    with engine.begin() as conn:
+        columns = {col['name'] for col in inspect(conn).get_columns('messages')}
+        if 'is_pinned' not in columns:
+            conn.exec_driver_sql('ALTER TABLE messages ADD COLUMN is_pinned BOOLEAN NOT NULL DEFAULT FALSE')
+        if 'pin_order' not in columns:
+            conn.exec_driver_sql('ALTER TABLE messages ADD COLUMN pin_order INTEGER NOT NULL DEFAULT 0')
+        conn.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_messages_is_pinned ON messages (is_pinned)')
+
+ensure_message_pin_columns()
 
 # Durable per-customer history state: a first-open import is recorded in PostgreSQL
 # so browser clicks, worker restarts and Railway redeploys never re-import history.
@@ -2327,6 +2340,8 @@ async def messages(cid:int, limit:int=200, before:int|None=None, after:int|None=
         'source_account_id': c.account_id,
         'direction':m.direction,
         'read_by_recipient':bool(getattr(m, 'read_by_recipient', False)),
+        'is_pinned':bool(getattr(m, 'is_pinned', False)),
+        'pin_order':int(getattr(m, 'pin_order', 0) or 0),
         'text':redact(m.body, hide_telegram_usernames=not c.is_saved_messages) if user.role not in ('admin','superadmin') else m.body,
         'sent_at':utc_iso(m.sent_at),
         'sender':m.sender_label,
@@ -2449,6 +2464,100 @@ def customer_shared_items(cid:int, category:str='photos', limit:int=60, offset:i
         'history_status':history_state,
         'history_error':customer.history_sync_error or ''
     }
+
+
+@app.get('/api/customers/{cid}/pinned-messages')
+def list_pinned_chat_messages(cid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    customer = db.get(Customer, cid)
+    if not customer or not can_access(db, user, cid):
+        raise HTTPException(404, 'Customer not found')
+    rows = (db.query(Message).filter_by(customer_id=cid, is_pinned=True)
+            .order_by(Message.pin_order.asc(), Message.id.asc()).all())
+    return {'items': [{'id': int(row.id), 'text': redact(row.body, hide_telegram_usernames=not customer.is_saved_messages) if user.role not in ('admin','superadmin') else row.body,
+                       'sent_at': utc_iso(row.sent_at), 'sender': row.sender_label or ('Agent' if row.direction == 'out' else 'Customer'),
+                       'pin_order': int(row.pin_order or 0)} for row in rows]}
+
+
+@app.post('/api/messages/{mid}/pin')
+async def pin_chat_message(mid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    msg = db.get(Message, mid)
+    if not msg or not can_access(db, user, msg.customer_id):
+        raise HTTPException(404, 'Message not found')
+    customer = db.get(Customer, msg.customer_id)
+    if not customer:
+        raise HTTPException(404, 'Customer not found')
+    if msg.is_pinned:
+        return {'ok': True, 'is_pinned': True, 'pin_order': int(msg.pin_order or 0)}
+    account_id, peer_id, telegram_id = customer.account_id, customer.telegram_peer_id, msg.telegram_message_id
+    db.close()
+    try:
+        if not str(telegram_id or '').isdigit():
+            raise RuntimeError('Telegram message ID is unavailable; this message cannot be pinned.')
+        await tg.pin_message(account_id, peer_id, int(telegram_id))
+    except Exception as exc:
+        raise HTTPException(502, 'Telegram pin failed: ' + str(exc)[:200])
+    with SessionLocal() as write_db:
+        row = write_db.get(Message, mid)
+        if not row:
+            raise HTTPException(404, 'Message not found')
+        max_order = write_db.query(func.max(Message.pin_order)).filter_by(customer_id=row.customer_id, is_pinned=True).scalar() or 0
+        row.is_pinned = True
+        row.pin_order = int(max_order) + 1
+        write_db.commit()
+        return {'ok': True, 'is_pinned': True, 'pin_order': row.pin_order, 'telegram_synced': True}
+
+
+@app.delete('/api/messages/{mid}/pin')
+async def unpin_chat_message(mid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    msg = db.get(Message, mid)
+    if not msg or not can_access(db, user, msg.customer_id):
+        raise HTTPException(404, 'Message not found')
+    if not msg.is_pinned:
+        return {'ok': True, 'is_pinned': False}
+    customer = db.get(Customer, msg.customer_id)
+    if not customer:
+        raise HTTPException(404, 'Customer not found')
+    account_id, peer_id, telegram_id = customer.account_id, customer.telegram_peer_id, msg.telegram_message_id
+    db.close()
+    try:
+        if not str(telegram_id or '').isdigit():
+            raise RuntimeError('Telegram message ID is unavailable; this message cannot be unpinned.')
+        await tg.unpin_message(account_id, peer_id, int(telegram_id))
+    except Exception as exc:
+        raise HTTPException(502, 'Telegram unpin failed: ' + str(exc)[:200])
+    with SessionLocal() as write_db:
+        row = write_db.get(Message, mid)
+        if row:
+            row.is_pinned = False
+            row.pin_order = 0
+            remaining = write_db.query(Message).filter_by(customer_id=row.customer_id, is_pinned=True).order_by(Message.pin_order.asc(), Message.id.asc()).all()
+            for index, item in enumerate(remaining, 1): item.pin_order = index
+            write_db.commit()
+    return {'ok': True, 'is_pinned': False, 'telegram_synced': True}
+
+
+class PinnedMessageOrderIn(BaseModel):
+    message_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+@app.put('/api/customers/{cid}/pinned-messages/order')
+def reorder_pinned_chat_messages(cid: int, data: PinnedMessageOrderIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    if not can_access(db, user, cid):
+        raise HTTPException(404, 'Customer not found')
+    ids = [int(value) for value in data.message_ids]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(400, 'Duplicate message IDs are not allowed.')
+    rows = db.query(Message).filter(Message.customer_id == cid, Message.id.in_(ids), Message.is_pinned.is_(True)).all()
+    if len(rows) != len(ids):
+        raise HTTPException(400, 'The pinned message list changed. Refresh and try again.')
+    by_id = {int(row.id): row for row in rows}
+    # Reorder only the workspace's pinned-message list. Telegram exposes pin/unpin
+    # operations, but does not expose an API for assigning an arbitrary pin rank.
+    for position, message_id in enumerate(ids, 1):
+        by_id[message_id].pin_order = position
+    db.commit()
+    return {'ok': True, 'message_ids': ids, 'telegram_pin_state_synced': True, 'order_scope': 'workspace'}
+
 
 @app.get('/api/customers/{cid}/messages/sync-status')
 def customer_messages_sync_status(cid:int, db:Session=Depends(get_db), user:User=Depends(current_user)):
