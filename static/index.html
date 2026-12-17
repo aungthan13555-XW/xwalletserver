@@ -409,7 +409,10 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 /* Pinned Telegram messages: compact dark workspace strip with persistent manual order. */
 #pinned-messages{display:none;max-height:180px;overflow:auto;padding:7px 10px;background:var(--card,#172332);border:1px solid var(--border,#3a526e);border-radius:9px;margin:6px 0;scrollbar-width:thin}
 #pinned-messages.visible{display:block}
-.pinned-message-row{display:flex;align-items:center;gap:7px;padding:5px 2px;border-bottom:1px solid rgba(130,155,185,.16);min-width:0}
+.pinned-message-row{display:flex;align-items:center;gap:7px;padding:5px 2px;border-bottom:1px solid rgba(130,155,185,.16);min-width:0;cursor:grab;user-select:none;-webkit-user-select:none;transition:background .12s,opacity .12s}
+.pinned-message-row:active{cursor:grabbing}
+.pinned-message-row.is-dragging{opacity:.42;background:rgba(75,135,205,.18)}
+.pinned-message-row.is-drop-target{outline:1px dashed #75aef5;background:rgba(75,135,205,.16)}
 .pinned-message-row:last-child{border-bottom:0}
 .pinned-message-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;color:var(--text,#e6edf7)}
 .pinned-message-controls{display:flex;gap:4px;flex-shrink:0}
@@ -947,13 +950,63 @@ async function renderPinnedMessageBar(customerId){
  catch(e){console.warn('Pinned messages could not be loaded:',e.message);return;}
  if(!pinnedMessageRows.length){host.classList.remove('visible');host.innerHTML='';return;}
  host.classList.add('visible');
- host.innerHTML='<div style="display:flex;align-items:center;gap:8px;padding:2px 0 5px"><b>📌 Pinned messages</b><small class="muted">'+pinnedMessageRows.length+'</small></div>'+pinnedMessageRows.map((m,i)=>`<div class="pinned-message-row" data-pinned-message-id="${m.id}"><span class="pinned-message-text" title="Go to message" onclick="goToCustomerMessage(${Number(customerId)},${Number(m.id)})">${esc((m.text||'').replace(/\s+/g,' ').slice(0,180)||'Media message')}</span><span class="pinned-message-controls"><button type="button" class="secondary" title="Move up" ${i===0?'disabled':''} onclick="movePinnedMessage(${Number(m.id)},-1)">↑</button><button type="button" class="secondary" title="Move down" ${i===pinnedMessageRows.length-1?'disabled':''} onclick="movePinnedMessage(${Number(m.id)},1)">↓</button><button type="button" class="danger" title="Unpin" onclick="unpinChatMessage(${Number(m.id)})">×</button></span></div>`).join('');
+ host.innerHTML='<div style="display:flex;align-items:center;gap:8px;padding:2px 0 5px"><b>📌 Pinned messages</b><small class="muted">'+pinnedMessageRows.length+'</small></div>'+pinnedMessageRows.map((m,i)=>`<div class="pinned-message-row" draggable="true" data-pinned-message-id="${m.id}" ondragstart="startPinnedMessageDrag(event,${Number(m.id)})" ondragover="overPinnedMessageDrag(event)" ondragleave="leavePinnedMessageDrag(event)" ondrop="dropPinnedMessageDrag(event,${Number(m.id)})" ondragend="endPinnedMessageDrag(event)"><span class="pinned-message-text" title="Go to message" onclick="goToCustomerMessage(${Number(customerId)},${Number(m.id)})">${esc((m.text||'').replace(/\s+/g,' ').slice(0,180)||'Media message')}</span><span class="pinned-message-controls"><button type="button" class="secondary" title="Move up" ${i===0?'disabled':''} onclick="movePinnedMessage(${Number(m.id)},-1)">↑</button><button type="button" class="secondary" title="Move down" ${i===pinnedMessageRows.length-1?'disabled':''} onclick="movePinnedMessage(${Number(m.id)},1)">↓</button><button type="button" class="danger" title="Unpin" onclick="unpinChatMessage(${Number(m.id)})">×</button></span></div>`).join('');
 }
 async function movePinnedMessage(messageId,direction){
  const rows=[...pinnedMessageRows];const index=rows.findIndex(x=>Number(x.id)===Number(messageId));const next=index+Number(direction);if(index<0||next<0||next>=rows.length)return;
  [rows[index],rows[next]]=[rows[next],rows[index]];
  try{await api('/customers/'+activeCustomer+'/pinned-messages/order',{method:'PUT',body:JSON.stringify({message_ids:rows.map(x=>Number(x.id))})});pinnedMessageRows=rows;await renderPinnedMessageBar(activeCustomer);}
  catch(e){showModal('Pinned message order failed',e.message,true);}
+}
+let draggedPinnedMessageId=null;
+function startPinnedMessageDrag(event,messageId){
+ if(event.target?.closest?.('button')){event.preventDefault();return;}
+ draggedPinnedMessageId=Number(messageId);
+ event.dataTransfer.effectAllowed='move';
+ try{event.dataTransfer.setData('text/plain',String(draggedPinnedMessageId));}catch(_e){}
+ event.currentTarget?.classList.add('is-dragging');
+}
+function overPinnedMessageDrag(event){
+ if(draggedPinnedMessageId===null)return;
+ event.preventDefault();event.dataTransfer.dropEffect='move';
+ document.querySelectorAll('.pinned-message-row.is-drop-target').forEach(node=>node.classList.remove('is-drop-target'));
+ event.currentTarget?.classList.add('is-drop-target');
+}
+function leavePinnedMessageDrag(event){
+ if(event.currentTarget && !event.currentTarget.contains(event.relatedTarget))event.currentTarget.classList.remove('is-drop-target');
+}
+async function dropPinnedMessageDrag(event,targetMessageId){
+ event.preventDefault();
+ const fromId=draggedPinnedMessageId ?? Number(event.dataTransfer?.getData('text/plain'));
+ const targetId=Number(targetMessageId);
+ if(!fromId||!targetId||fromId===targetId)return;
+ const rows=[...pinnedMessageRows];
+ const fromIndex=rows.findIndex(row=>Number(row.id)===fromId);
+ const targetIndex=rows.findIndex(row=>Number(row.id)===targetId);
+ if(fromIndex<0||targetIndex<0)return;
+ const [moving]=rows.splice(fromIndex,1);
+ const targetNode=event.currentTarget;
+ const rect=targetNode.getBoundingClientRect();
+ const insertAfter=event.clientY>rect.top+rect.height/2;
+ let insertIndex=rows.findIndex(row=>Number(row.id)===targetId);
+ if(insertAfter)insertIndex+=1;
+ rows.splice(insertIndex,0,moving);
+ if(rows.every((row,index)=>Number(row.id)===Number(pinnedMessageRows[index]?.id)))return;
+ const previous=[...pinnedMessageRows];
+ pinnedMessageRows=rows;
+ await renderPinnedMessageBar(activeCustomer);
+ try{
+  await api('/customers/'+activeCustomer+'/pinned-messages/order',{method:'PUT',body:JSON.stringify({message_ids:rows.map(row=>Number(row.id))})});
+  await renderPinnedMessageBar(activeCustomer);
+ }catch(error){
+  pinnedMessageRows=previous;await renderPinnedMessageBar(activeCustomer);
+  showModal('Pinned message order failed',error.message,true);
+ }
+}
+function endPinnedMessageDrag(event){
+ event.currentTarget?.classList.remove('is-dragging','is-drop-target');
+ document.querySelectorAll('.pinned-message-row.is-dragging,.pinned-message-row.is-drop-target').forEach(node=>node.classList.remove('is-dragging','is-drop-target'));
+ draggedPinnedMessageId=null;
 }
 async function pinChatMessage(messageId,customerId=activeCustomer){
  try{await api('/messages/'+Number(messageId)+'/pin',{method:'POST'});const ms=await api('/customers/'+Number(customerId)+'/messages');if(Number(activeCustomer)===Number(customerId))await renderMessageList(ms);}
