@@ -272,7 +272,7 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
 #customer-media-gallery .media-gallery-item video {display:block;width:100%;height:100%;object-fit:contain!important;background:#080f1b;}
 #customer-media-gallery .media-gallery-item .media-gallery-date {z-index:2;padding:16px 7px 6px;background:linear-gradient(transparent,#000c);}
 @media(max-width:600px){#customer-media-gallery .media-gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#customer-media-gallery .media-gallery-item{height:180px;min-height:180px}}
-#customer-context-menu{display:none;position:fixed;z-index:100900;min-width:210px;padding:6px;background:var(--card,#172332);border:1px solid var(--border,#3a526e);border-radius:10px;box-shadow:0 16px 42px #0009}#customer-context-menu.visible{display:block}#customer-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text,#e6edf7);padding:10px 12px;border-radius:6px}#customer-context-menu button:hover{background:var(--hover,rgba(65,103,157,.28))}.inbox-customer-item.is-pinned{border-left:3px solid #d8ad4d}.inbox-customer-item.is-selected{background:rgba(44,104,175,.28);outline:1px solid rgba(91,151,230,.55)}
+#customer-context-menu{display:none;position:fixed;z-index:100900;min-width:210px;padding:6px;background:var(--card,#172332);border:1px solid var(--border,#3a526e);border-radius:10px;box-shadow:0 16px 42px #0009}#customer-context-menu.visible{display:block}#customer-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text,#e6edf7);padding:10px 12px;border-radius:6px}#customer-context-menu button:hover{background:var(--hover,rgba(65,103,157,.28))}.inbox-customer-item.is-pinned{border-left:3px solid #d8ad4d;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y}.inbox-customer-item.is-pinned:active{cursor:grabbing}.inbox-customer-item.is-pinned *{user-select:none;-webkit-user-select:none}.inbox-customer-item.is-dragging{opacity:.42}.inbox-customer-item.is-drop-target{outline:2px dashed #79b5ff;outline-offset:-3px;background:rgba(67,125,194,.18)}.inbox-customer-item.is-selected{background:rgba(44,104,175,.28);outline:1px solid rgba(91,151,230,.55)}
 #message-context-menu{display:none;position:fixed;z-index:101000;min-width:190px;padding:6px;background:var(--card,#172235);color:var(--text,#e7edf7);border:1px solid var(--border,#42618c);border-radius:11px;box-shadow:0 18px 48px #000a}
 #message-context-menu.visible{display:block}
 #message-context-menu button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text,#e7edf7);padding:10px 12px;border-radius:7px}
@@ -485,6 +485,72 @@ const superadminRoute=decodedPath==='/'||decodedPath==='/superadmin-login';
 // sessionStorage survives refresh but is not shared between browser tabs.
 const sessionKey='xwallet_session_v5:'+ (employeeRoute?expectedRole+':'+expectedUsername.trim().toLowerCase():'superadmin');
 let token=localStorage.getItem(sessionKey), me=null, activeCustomer=null, activeLastMessageId=0, activeRefreshInFlight=null, customers=[], readCursorByCustomer=new Map(), pending2FA=null, mediaObjectUrls=[], mediaPreviewCache=new Map(), mediaHydrationInFlight=new Set(), mediaUnavailable=new Set();
+// Left inbox customer ordering: only pinned customer rows are draggable. The order is
+// stored per signed-in user / selected employee / Telegram account in this browser.
+let draggedPinnedCustomerId=null, inboxCustomerDragActive=false, inboxCustomerDragJustCompleted=false;
+function pinnedCustomerOrderKey(){
+ const viewer=String(me?.id||me?.public_id||me?.username||'user');
+ const employee=String(selectedWorkspaceEmployeeId()||me?.id||'self');
+ const account=String((me&&['superadmin','admin'].includes(me.role)?$('top-telegram-account')?.value:$('inbox-account-filter')?.value)||'all');
+ return 'xwallet:pinned-customer-order:v1:'+viewer+':'+employee+':'+account;
+}
+function readPinnedCustomerOrder(){try{const value=JSON.parse(localStorage.getItem(pinnedCustomerOrderKey())||'[]');return Array.isArray(value)?value.map(Number).filter(Number.isFinite):[];}catch(_e){return [];}}
+function writePinnedCustomerOrder(ids){try{localStorage.setItem(pinnedCustomerOrderKey(),JSON.stringify(ids.map(Number)));}catch(e){console.warn('Unable to save pinned customer order:',e.message);}}
+function applyPinnedCustomerOrder(rows){
+ const pinned=rows.filter(c=>c.is_pinned), unpinned=rows.filter(c=>!c.is_pinned);
+ const order=readPinnedCustomerOrder();
+ for(const c of pinned)if(!order.includes(Number(c.id)))order.push(Number(c.id));
+ if(pinned.length)writePinnedCustomerOrder(order);
+ const rank=new Map(order.map((id,index)=>[Number(id),index]));
+ pinned.sort((a,b)=>(rank.get(Number(a.id))??Number.MAX_SAFE_INTEGER)-(rank.get(Number(b.id))??Number.MAX_SAFE_INTEGER));
+ return [...pinned,...unpinned];
+}
+function openInboxCustomerFromRow(event,customerId){if(inboxCustomerDragJustCompleted){event?.preventDefault?.();event?.stopPropagation?.();return;}openCustomer(customerId);}
+function startPinnedCustomerDrag(event,customerId){
+ const row=event.currentTarget;
+ if(!row?.classList.contains('is-pinned')){event.preventDefault();return;}
+ draggedPinnedCustomerId=Number(customerId);inboxCustomerDragActive=true;
+ event.dataTransfer.effectAllowed='move';
+ try{event.dataTransfer.setData('text/plain',String(draggedPinnedCustomerId));}catch(_e){}
+ row.classList.add('is-dragging');
+}
+function overPinnedCustomerDrag(event){
+ if(draggedPinnedCustomerId===null)return;
+ const row=event.currentTarget;if(!row?.classList.contains('is-pinned'))return;
+ event.preventDefault();event.dataTransfer.dropEffect='move';
+ document.querySelectorAll('.inbox-customer-item.is-drop-target').forEach(node=>node.classList.remove('is-drop-target'));
+ if(Number(row.dataset.customerId)!==draggedPinnedCustomerId)row.classList.add('is-drop-target');
+}
+function leavePinnedCustomerDrag(event){if(event.currentTarget&&!event.currentTarget.contains(event.relatedTarget))event.currentTarget.classList.remove('is-drop-target');}
+function dropPinnedCustomerDrag(event,targetCustomerId){
+ event.preventDefault();event.stopPropagation();
+ const fromId=draggedPinnedCustomerId??Number(event.dataTransfer?.getData('text/plain'));
+ const targetId=Number(targetCustomerId);
+ if(!fromId||!targetId||fromId===targetId)return;
+ const from=customers.find(c=>Number(c.id)===fromId&&c.is_pinned), target=customers.find(c=>Number(c.id)===targetId&&c.is_pinned);
+ if(!from||!target)return;
+ const order=readPinnedCustomerOrder();
+ for(const c of customers.filter(x=>x.is_pinned))if(!order.includes(Number(c.id)))order.push(Number(c.id));
+ const fromIndex=order.indexOf(fromId), targetIndex=order.indexOf(targetId);
+ if(fromIndex<0||targetIndex<0)return;
+ order.splice(fromIndex,1);
+ const targetNode=event.currentTarget, rect=targetNode.getBoundingClientRect();
+ let insertIndex=order.indexOf(targetId)+(event.clientY>rect.top+rect.height/2?1:0);
+ order.splice(insertIndex,0,fromId);
+ writePinnedCustomerOrder(order);
+ const rank=new Map(order.map((id,index)=>[Number(id),index]));
+ customers.sort((a,b)=>a.is_pinned&&b.is_pinned?(rank.get(Number(a.id))??999999)-(rank.get(Number(b.id))??999999):a.is_pinned?-1:b.is_pinned?1:0);
+ const list=$('inboxlist');
+ if(list){const savedRows=[...list.children].filter(node=>!node.matches('.inbox-customer-item[data-customer-id]'));const customerNodes=customers.map(c=>list.querySelector('.inbox-customer-item[data-customer-id="'+Number(c.id)+'"]')).filter(Boolean);list.replaceChildren(...savedRows,...customerNodes);}
+ inboxCustomerDragJustCompleted=true;setTimeout(()=>{inboxCustomerDragJustCompleted=false;},500);
+ document.querySelectorAll('.inbox-customer-item.is-dragging,.inbox-customer-item.is-drop-target').forEach(node=>node.classList.remove('is-dragging','is-drop-target'));
+}
+function endPinnedCustomerDrag(event){
+ event.currentTarget?.classList.remove('is-dragging','is-drop-target');
+ document.querySelectorAll('.inbox-customer-item.is-dragging,.inbox-customer-item.is-drop-target').forEach(node=>node.classList.remove('is-dragging','is-drop-target'));
+ if(draggedPinnedCustomerId!==null){inboxCustomerDragJustCompleted=true;setTimeout(()=>{inboxCustomerDragJustCompleted=false;},500);}
+ draggedPinnedCustomerId=null;inboxCustomerDragActive=false;
+}
 let presenceKey=localStorage.getItem(sessionKey+':presence')||('p_'+(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)));
 let tokenRefreshAt=Date.now(), tokenRefreshInFlight=null;
 let savedMessagesGroupMode=false, savedMessagesGroupIds=[], savedMessagesGroupLoadPromise=null, savedMessagesGroupCache=null, savedMessagesGroupCacheKey='';localStorage.setItem(sessionKey+':presence',presenceKey);
@@ -733,6 +799,7 @@ function resetInboxSelection(){
 function changeInboxEmployee(employeeId){resetInboxSelection();renderInbox()}
 function changeInboxAccount(accountId){resetInboxSelection();renderInbox()}
 async function renderInbox(){
+ if(inboxCustomerDragActive)return inboxRefreshInFlight||Promise.resolve();
  if(inboxRefreshInFlight)return inboxRefreshInFlight;
  inboxRefreshInFlight=(async()=>{try{
   await ensureInboxEmployeeFilter();
@@ -786,12 +853,13 @@ async function renderInbox(){
    else refreshActiveReadReceipts(Number(activeCustomer)).catch(e=>console.warn('Read receipt refresh failed:',e.message));
   }
   let q=$('search').value.toLowerCase();
-  customers=customers.filter(c=>(c.alias+' '+c.id).toLowerCase().includes(q));
-  const rows=customers.map(c=>`<div class="item inbox-customer-item ${c.is_pinned?'is-pinned':''} ${c.manual_unread?'is-manual-unread':''} ${Number(activeCustomer)===Number(c.id)?'is-selected':''}" data-customer-id="${c.id}" oncontextmenu="openCustomerContextMenu(event,${c.id});return false" onclick="openCustomer(${c.id})"><div class="inbox-item-head" style="display:flex;align-items:center;gap:9px"><img id="inbox-avatar-${c.id}" class="customer-avatar inbox-avatar" src="/static/logos/telegram.svg" alt="" onclick="openCustomerAvatar(event,${c.id})"><div style="min-width:0;flex:1"><b>${esc(c.alias)}${c.profile_marked?' ✓':''}</b><span style="display:flex;align-items:center;gap:6px">${c.business_label?`<span class="business-label-badge">${esc(c.business_label)}</span>`:''}${Number(c.unread||0)>0?`<span class="inbox-unread-badge" title="${Number(c.unread)} 条未读消息">${Number(c.unread)>99?'99+':Number(c.unread)}</span>`:''}</span></div></div><div class="muted">${esc(c.last_message||'')}</div>${c.last_message_direction==='in'?`<div class="inbox-sender-line"><span>来自</span><span class="sender-name">${esc(c.last_message_sender||'Customer')}</span>${Number(c.unread||0)>0?`<span>· ${Number(c.unread)} 条新消息</span>`:''}</div>`:''}</div>`);
+  customers=applyPinnedCustomerOrder(customers.filter(c=>(c.alias+' '+c.id).toLowerCase().includes(q)));
+  const rows=customers.map(c=>`<div class="item inbox-customer-item ${c.is_pinned?'is-pinned':''} ${c.manual_unread?'is-manual-unread':''} ${Number(activeCustomer)===Number(c.id)?'is-selected':''}" data-customer-id="${c.id}" draggable="${c.is_pinned?'true':'false'}" ondragstart="startPinnedCustomerDrag(event,${Number(c.id)})" ondragover="overPinnedCustomerDrag(event)" ondragleave="leavePinnedCustomerDrag(event)" ondrop="dropPinnedCustomerDrag(event,${Number(c.id)})" ondragend="endPinnedCustomerDrag(event)" oncontextmenu="openCustomerContextMenu(event,${c.id});return false" onclick="openInboxCustomerFromRow(event,${c.id})"><div class="inbox-item-head" style="display:flex;align-items:center;gap:9px"><img id="inbox-avatar-${c.id}" class="customer-avatar inbox-avatar" src="/static/logos/telegram.svg" alt="" onclick="openCustomerAvatar(event,${c.id})"><div style="min-width:0;flex:1"><b>${esc(c.alias)}${c.profile_marked?' ✓':''}</b><span style="display:flex;align-items:center;gap:6px">${c.business_label?`<span class="business-label-badge">${esc(c.business_label)}</span>`:''}${Number(c.unread||0)>0?`<span class="inbox-unread-badge" title="${Number(c.unread)} 条未读消息">${Number(c.unread)>99?'99+':Number(c.unread)}</span>`:''}</span></div></div><div class="muted">${esc(c.last_message||'')}</div>${c.last_message_direction==='in'?`<div class="inbox-sender-line"><span>来自</span><span class="sender-name">${esc(c.last_message_sender||'Customer')}</span>${Number(c.unread||0)>0?`<span>· ${Number(c.unread)} 条新消息</span>`:''}</div>`:''}</div>`);
   if(savedMessagesGroupIds.length&&(!q||'saved messages telegram 收藏夹'.includes(q))){
    const latest=allIncoming.filter(c=>c.is_saved_messages).sort((a,b)=>String(b.last_message_at||'').localeCompare(String(a.last_message_at||'')))[0];
    rows.unshift(`<div class="item" onclick="openSavedMessagesGroup()"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>⭐ Saved Messages</b><span class="business-label-badge">Telegram 收藏夹</span></div><div class="muted">${esc(latest?.last_message||'Telegram Saved Messages')}</div></div>`);
   }
+  if(inboxCustomerDragActive)return;
   $('inboxlist').innerHTML=rows.join('')||(me?.role==='online_service'?'<p class="muted">等待 Telegram 客户消息…</p>':'<p class="muted">暂无已分配客户</p>');
   hydrateInboxAvatars(customers).catch(e=>console.warn('Inbox avatar hydration failed:',e));
  }catch(e){if(!/HTTP 502|HTTP 503|HTTP 504/.test(e.message||''))showModal('操作失败',e.message,true);console.warn('Inbox refresh failed:',e.message)}finally{inboxRefreshInFlight=null;}})();
