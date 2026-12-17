@@ -1499,7 +1499,7 @@ def admin_app_url(actor: User = Depends(admin)):
 
 @app.get('/api/admin/telegram/accounts')
 def telegram_accounts(db:Session=Depends(get_db), actor:User=Depends(admin)):
-    if actor.role != 'superadmin' and not ({'telegram.connect','telegram.sync','customers.assign'} & set(user_permissions(actor))): raise HTTPException(403, 'Missing Telegram account permission')
+    require_customer_assignment_access(actor)
     rows = db.query(TgAccount).order_by(TgAccount.id).all()
     owner_ids = {a.assigned_user_id for a in rows if a.assigned_user_id}
     owners = {u.id: u for u in db.query(User).filter(User.id.in_(owner_ids)).all()} if owner_ids else {}
@@ -1773,7 +1773,7 @@ def admin_telegram_account_avatar(account_id: int, actor: User = Depends(admin))
 
 @app.get('/api/admin/customers')
 def admin_customers(account_id:int|None=None, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_any_permission(actor, 'customers.assign','telegram.sync')
+    require_customer_assignment_access(actor)
     q = db.query(Customer)
     if account_id is not None:
         q = q.filter(Customer.account_id == account_id)
@@ -1907,7 +1907,7 @@ async def _customer_avatar_response(cid: int, customer: Customer):
 
 @app.get('/api/admin/customers/{cid}/avatar')
 async def admin_customer_avatar(cid:int, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_any_permission(actor, 'customers.assign','telegram.sync')
+    require_customer_assignment_access(actor)
     c=db.get(Customer,cid)
     if not c: raise HTTPException(404,'Customer not found')
     snapshot = SimpleNamespace(id=c.id, account_id=c.account_id, telegram_peer_id=c.telegram_peer_id, telegram_access_hash=c.telegram_access_hash, avatar_path=c.avatar_path)
@@ -1929,57 +1929,88 @@ def clear_employee_archive_on_assignment(db: Session, customer_id: int, employee
         state.updated_at = datetime.now(timezone.utc)
 
 
+@app.get('/api/admin/assignment-users')
+def assignment_users(db: Session = Depends(get_db), actor: User = Depends(admin)):
+    require_customer_assignment_access(actor)
+    rows=db.query(User).filter(
+        User.active.is_(True),
+        User.role.in_(['employee','chatting','finding','online_service'])
+    ).order_by(User.username).all()
+    return [{'id':u.id,'public_id':u.public_id,'username':u.username,'role':u.role,'active':u.active} for u in rows]
+
+
+def require_customer_assignment_access(actor: User):
+    # Customer assignment/recovery is an administrator responsibility, not a
+    # quota-limited resource. Both administrator roles have the same access.
+    if actor.role not in ('superadmin', 'admin'):
+        raise HTTPException(403, 'Administrator only')
+
+
 def validate_customer_assignment_target(actor: User, target: User):
-    # Super administrators can assign to any active employee regardless of team.
-    # Team membership is intentionally not checked: Chatting, Finding, Admin,
-    # Service, and custom teams are all valid employee destinations.
-    if actor.role == 'superadmin':
-        if target.role not in ('employee', 'chatting', 'finding', 'online_service'):
-            raise HTTPException(400, 'Customers can only be assigned to active employee accounts, not administrator accounts.')
-        return
-    # Preserve the existing delegated-admin boundary.
-    if target.role not in ('employee', 'chatting', 'finding'):
-        raise HTTPException(400, 'Customers can only be assigned to Chatting or Finding employees')
+    # Both administrator roles can assign to any active employee destination.
+    # Team membership is intentionally not checked and no assignment quota is
+    # applied. Administrator accounts themselves cannot receive customers.
+    if target.role not in ('employee', 'chatting', 'finding', 'online_service'):
+        raise HTTPException(400, 'Customers can only be assigned to active employee accounts, not administrator accounts.')
 
 @app.post('/api/admin/assign')
 def assign(data:AssignIn, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_permission(actor, 'customers.assign')
-    c=db.get(Customer,data.customer_id); u=db.get(User,data.user_id)
+    require_customer_assignment_access(actor)
+    # Lock the customer row so concurrent Super Admin/Admin requests cannot
+    # create two active owners for the same conversation.
+    c=db.query(Customer).filter(Customer.id == data.customer_id).with_for_update().first()
+    u=db.get(User,data.user_id)
     if c and c.is_saved_messages: raise HTTPException(403, 'Saved Messages is private to administrators and cannot be assigned to employees.')
     if not c or not u or not u.active: raise HTTPException(404,'Customer or active user not found')
     validate_customer_assignment_target(actor, u)
-    # Reassignment revokes old active assignments but never deletes history/messages/tags.
-    old=db.query(Assignment).filter_by(customer_id=c.id,active=True).all()
-    for a in old: a.active=False; a.revoked_at=datetime.now(timezone.utc)
+    active=db.query(Assignment).filter_by(customer_id=c.id,active=True).all()
+    if active:
+        if len(active) == 1 and active[0].user_id == u.id:
+            return {'ok':True,'already_assigned':True,'history_preserved':True,'customer_id':c.id,'user_id':u.id,'public_user_id':u.public_id,'username':u.username,'assignment_id':active[0].id}
+        owner_ids={a.user_id for a in active}
+        owners=db.query(User).filter(User.id.in_(owner_ids)).all()
+        owner_names=', '.join(x.username for x in owners) or 'another employee'
+        raise HTTPException(409, f'This customer is already assigned to {owner_names}. Unassign it before assigning to another employee.')
     assignment=Assignment(customer_id=c.id,user_id=u.id,assigned_by=actor.id,active=True); db.add(assignment); db.flush()
     clear_employee_archive_on_assignment(db, c.id, u.id)
     db.add(InboxNotification(user_id=u.id, kind='customer_assigned', title='New customer assigned', body=f'A customer conversation has been assigned to you: {c.alias or ("Customer #"+str(c.id))}. Please open Chat Workspace.', customer_id=c.id))
-    db.commit(); audit(db,actor,'customer.assign','customer',c.id,f'to_user={u.id}'); return {'ok':True,'history_preserved':True,'customer_id':c.id,'user_id':u.id,'public_user_id':u.public_id,'username':u.username,'assignment_id':assignment.id}
+    db.commit(); audit(db,actor,'customer.assign','customer',c.id,f'to_user={u.id}'); return {'ok':True,'already_assigned':False,'history_preserved':True,'customer_id':c.id,'user_id':u.id,'public_user_id':u.public_id,'username':u.username,'assignment_id':assignment.id}
 
 @app.post('/api/admin/assign/bulk')
 def bulk_assign(data:BulkAssignIn, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_permission(actor, 'customers.assign')
+    require_customer_assignment_access(actor)
     u=db.get(User,data.user_id)
     if not u or not u.active: raise HTTPException(404,'Active user not found')
     validate_customer_assignment_target(actor, u)
-    if not data.customer_ids: raise HTTPException(400, 'Select at least one customer')
-    if len(data.customer_ids) > 500: raise HTTPException(400, 'Bulk assignment is limited to 500 customers at a time')
-    selected = db.query(Customer).filter(Customer.id.in_(data.customer_ids)).all()
+    ids=list(dict.fromkeys(int(cid) for cid in data.customer_ids))
+    if not ids: raise HTTPException(400, 'Select at least one customer')
+    # No arbitrary assignment quota. Lock all selected customer rows in a
+    # stable order to serialize concurrent bulk/single assignment requests.
+    selected=db.query(Customer).filter(Customer.id.in_(ids)).order_by(Customer.id).with_for_update().all()
     if any(c.is_saved_messages for c in selected): raise HTTPException(403, 'Saved Messages cannot be assigned to employees.')
-    if len(selected) != len(set(data.customer_ids)) or any(c.account_id != data.account_id for c in selected):
+    if len(selected) != len(ids) or any(c.account_id != data.account_id for c in selected):
         raise HTTPException(400, 'Every selected customer must belong to the currently selected Telegram account')
-    for cid in data.customer_ids:
-        c=db.get(Customer,cid)
-        if not c: continue
-        for a in db.query(Assignment).filter_by(customer_id=cid,active=True).all(): a.active=False; a.revoked_at=datetime.now(timezone.utc)
-        db.add(Assignment(customer_id=cid,user_id=u.id,assigned_by=actor.id,active=True))
-        clear_employee_archive_on_assignment(db, cid, u.id)
-        db.add(InboxNotification(user_id=u.id, kind='customer_assigned', title='New customer assigned', body=f'A customer conversation has been assigned to you: {c.alias or ("Customer #"+str(c.id))}. Please open Chat Workspace.', customer_id=cid))
-    db.commit(); audit(db,actor,'customer.bulk_assign','user',u.id,f'count={len(data.customer_ids)}'); return {'ok':True,'count':len(data.customer_ids)}
+    active_rows=db.query(Assignment).filter(Assignment.customer_id.in_(ids),Assignment.active.is_(True)).all()
+    by_customer={}
+    for row in active_rows: by_customer.setdefault(row.customer_id,[]).append(row)
+    conflicts=[]
+    for cid, rows in by_customer.items():
+        if len(rows)>1 or any(row.user_id != u.id for row in rows): conflicts.append(cid)
+    if conflicts:
+        raise HTTPException(409, f'{len(conflicts)} selected customer(s) are already assigned to another employee. Unassign them first.')
+    created=0
+    for c in selected:
+        if by_customer.get(c.id):
+            continue  # Already assigned to this employee; do not duplicate it.
+        db.add(Assignment(customer_id=c.id,user_id=u.id,assigned_by=actor.id,active=True))
+        clear_employee_archive_on_assignment(db, c.id, u.id)
+        db.add(InboxNotification(user_id=u.id, kind='customer_assigned', title='New customer assigned', body=f'A customer conversation has been assigned to you: {c.alias or ("Customer #"+str(c.id))}. Please open Chat Workspace.', customer_id=c.id))
+        created+=1
+    db.commit(); audit(db,actor,'customer.bulk_assign','user',u.id,f'count={created}'); return {'ok':True,'count':created,'already_assigned':len(ids)-created}
 
 @app.post('/api/admin/revoke/{customer_id}')
 def revoke(customer_id:int, db:Session=Depends(get_db), actor:User=Depends(admin)):
-    require_permission(actor, 'customers.assign')
+    require_customer_assignment_access(actor)
     rows=db.query(Assignment).filter_by(customer_id=customer_id,active=True).all()
     for a in rows: a.active=False; a.revoked_at=datetime.now(timezone.utc)
     db.commit(); audit(db,actor,'customer.revoke','customer',customer_id); return {'ok':True,'revoked':len(rows),'history_preserved':True}
