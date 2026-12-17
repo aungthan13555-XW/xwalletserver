@@ -671,6 +671,26 @@ def online_service_login_link(username: str):
     return FileResponse('static/index.html')
 
 
+@app.get('/api/auth/account-status/{username}')
+def auth_account_status(username: str, db: Session = Depends(get_db)):
+    # Minimal public recovery signal for the locked administrator login screen.
+    # No user ID, permissions, plan details or account data are exposed.
+    user = db.query(User).filter(func.lower(User.username) == username.strip().lower()).first()
+    if not user or user.role != 'admin':
+        return {'administrator': False, 'can_login': False, 'recovery_required': False, 'contact_url': ''}
+    now = datetime.now(timezone.utc)
+    expiry_ok = not user.expires_at or _aware_utc(user.expires_at) > now
+    can_login = bool(user.active and expiry_ok and not user.expired_locked)
+    contact = db.get(UpgradeContactConfig, 1)
+    contact_username = (contact.telegram_username or '').strip().lstrip('@') if contact else ''
+    return {
+        'administrator': True,
+        'can_login': can_login,
+        'recovery_required': not can_login,
+        'contact_url': f'https://t.me/{contact_username}' if contact_username else '',
+    }
+
+
 @app.post('/api/auth/login')
 def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     # Employee links may preserve mixed-case usernames. Resolve usernames
@@ -1356,8 +1376,17 @@ def update_user_permissions(uid:int, data:UserPermissionsIn, db:Session=Depends(
         target.telegram_account_limit, target.employee_account_limit, target.admin_account_limit = plan_limits[tier]
     if data.admin_validity is not None or data.admin_expires_at is not None:
         target.expires_at = _admin_expiry_from_input(data.admin_validity or '1m', data.admin_expires_at)
-        # Renewal changes the deadline but does not silently restore a locked/disabled account.
-        # Super Admin must still use the explicit Restore Account action.
+    # A Super Admin permission save is also the explicit recovery action for
+    # this administrator. Restore the login flag in the same transaction so
+    # a renewed account cannot remain stuck at HTTP 403 after its expiry lock.
+    if actor.role == 'superadmin':
+        if target.expires_at and _aware_utc(target.expires_at) <= datetime.now(timezone.utc):
+            # If the Super Admin only changed permissions on an already-expired
+            # account, renew it for one month rather than reactivating an account
+            # that would immediately lock itself again.
+            target.expires_at = _admin_expiry_from_input('1m', None)
+        target.active = True
+        target.expired_locked = False
     db.commit(); audit(db,actor,'user.permissions_update','user',uid,','.join(sorted(set(data.permissions))))
     return {'ok':True,'permissions':user_permissions(target),'plan_tier':target.plan_tier or 'PROFESSIONAL','expires_at':target.expires_at.isoformat() if target.expires_at else None,'active':bool(target.active)}
 

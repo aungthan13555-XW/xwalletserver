@@ -450,7 +450,7 @@ input::placeholder,textarea::placeholder{color:#9eacc2!important;opacity:.9}
     <div class="modal-top"><div class="modal-mark" id="modal-mark">✓</div><button class="modal-x" onclick="closeModal()" aria-label="关闭">×</button></div>
     <h2 id="modal-title">提示</h2><p id="modal-message"></p>
     <div id="modal-extra"></div>
-    <div class="modal-actions"><button class="secondary" id="modal-cancel" onclick="closeModal()">关闭</button><button id="modal-confirm" onclick="closeModal()">确定</button></div>
+    <div class="modal-actions" id="modal-actions"><button class="secondary" id="modal-cancel" onclick="closeModal()">关闭</button><button id="modal-confirm" onclick="closeModal()">确定</button></div>
   </div>
 </div>
 <script>
@@ -497,6 +497,7 @@ if(superadminRoute){
 const apiButtonPending = new WeakMap();
 let forcedLogoutShown=false;
 let adminExpiryTimer=null;
+let lockedAdminRecovery=false, lockedAdminRecoveryTimer=null, lockedAdminRecoveryUsername='';
 function scheduleAdminExpiryLogout(){
  if(adminExpiryTimer)clearTimeout(adminExpiryTimer);
  if(me?.role!=='admin'||!me?.expires_at)return;
@@ -515,6 +516,10 @@ function handleForcedLogout(reason){
  token='';
  if(localStorage.getItem(sessionKey)===oldToken)localStorage.removeItem(sessionKey);
  if(heartbeatTimer)clearInterval(heartbeatTimer);
+ if(['expired','disabled'].includes(reason)&&me?.role==='admin'){
+  startLockedAdminRecovery(me.username||expectedUsername||$('username').value.trim());
+  return;
+ }
  const message=reason==='other-device'
   ? 'Your account is now signed in on another device. This session has been signed out.'
   : (reason==='expired'?'管理员账号有效期已结束，系统已强制退出。请联系超级管理员恢复账号。':'Your account is currently disabled. Please contact your administrator.');
@@ -582,8 +587,27 @@ function setAdminStatus(){const el=$('adminstatus');if(el)el.classList.add('hidd
 async function login(){try{
  const d=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('username').value,password:$('password').value,expected_role:superadminRoute?'superadmin':(expectedRole||''),expected_username:expectedUsername||''})});
  if(d.requires_2fa){pending2FA=d.challenge_token;$('twofa-step').style.display='block';$('login-2fa-code').focus();$('loginerr').textContent='请输入 Google Authenticator 当前显示的 6 位验证码。';return;}
+ if(lockedAdminRecovery){stopLockedAdminRecovery();}forcedLogoutShown=false;
  token=d.token;tokenRefreshAt=Date.now();localStorage.setItem(sessionKey,token);if(d.session_key){presenceKey=d.session_key;localStorage.setItem(sessionKey+':presence',presenceKey)}await init();
- }catch(e){$('loginerr').textContent=e.message}}
+ }catch(e){$('loginerr').textContent=e.message;const username=$('username').value.trim();if(/account is currently disabled|管理员账号登录有效期已结束|管理员账号登录有效期/i.test(e.message||''))startLockedAdminRecovery(username);}}
+function stopLockedAdminRecovery(){lockedAdminRecovery=false;if(lockedAdminRecoveryTimer){clearInterval(lockedAdminRecoveryTimer);lockedAdminRecoveryTimer=null;}document.querySelector('.modal-x')?.classList.remove('hidden');$('modal-actions')?.classList.remove('hidden');}
+async function startLockedAdminRecovery(username){
+ if(lockedAdminRecovery)return;
+ lockedAdminRecovery=true;lockedAdminRecoveryUsername=username;
+ document.querySelector('.modal-x')?.classList.add('hidden');$('modal-actions')?.classList.add('hidden');
+ $('modal-title').textContent='管理员账号已暂停登录';
+ $('modal-message').textContent='管理员登录期限已结束或账号已停用。请联系超级管理员更新权限和登录有效期；更新完成后，本窗口会自动关闭并恢复登录。';
+ $('modal-extra').innerHTML='<div class="expiry-preview" id="admin-recovery-contact">正在读取超级管理员联系信息…</div>';
+ $('modal-mark').textContent='!';$('modal-mark').classList.add('error');$('appmodal').classList.remove('hidden');
+ const check=async()=>{try{
+  const status=await fetch('/api/auth/account-status/'+encodeURIComponent(lockedAdminRecoveryUsername),{cache:'no-store'}).then(r=>r.ok?r.json():null);
+  if(!status)return;
+  if(!status.administrator){stopLockedAdminRecovery();$('appmodal').classList.add('hidden');$('loginerr').textContent='Your account is currently disabled. Please contact your administrator.';return;}
+  if(status.contact_url){$('admin-recovery-contact').innerHTML='超级管理员联系入口：<a href="'+esc(status.contact_url)+'" target="_blank" rel="noopener">联系超级管理员</a>';}else{$('admin-recovery-contact').textContent='请通过公司内部渠道联系超级管理员更新此账号权限。';}
+  if(status.can_login){stopLockedAdminRecovery();$('appmodal').classList.add('hidden');$('modal-extra').innerHTML='';$('loginerr').textContent='权限已恢复，正在重新登录…';await login();}
+ }catch(err){console.warn('Administrator recovery status check failed:',err);}};
+ await check();if(lockedAdminRecovery)lockedAdminRecoveryTimer=setInterval(check,3000);
+}
 async function verifyLogin2FA(){try{
  if(!pending2FA)return;
  const d=await api('/auth/2fa/verify',{method:'POST',body:JSON.stringify({challenge_token:pending2FA,code:$('login-2fa-code').value.trim()})});
@@ -1677,7 +1701,7 @@ function showModal(title,message,isError=false,extra=''){
  $('modal-confirm').textContent='确定';$('modal-confirm').onclick=closeModal;
  $('appmodal').classList.remove('hidden');
 }
-function closeModal(){if(centeredConfirmResolver){finishCenteredConfirm(false);return;}$('appmodal').classList.add('hidden');$('modal-extra').innerHTML='';$('modal-cancel').textContent='关闭';$('modal-cancel').onclick=closeModal;$('modal-confirm').textContent='确定';$('modal-confirm').onclick=closeModal;$('modal-confirm').classList.remove('hidden');$('modal-mark').classList.remove('quota-mark-hidden');$('modal-message').classList.remove('quota-message-hidden');}
+function closeModal(){if(lockedAdminRecovery)return;if(centeredConfirmResolver){finishCenteredConfirm(false);return;}$('appmodal').classList.add('hidden');$('modal-extra').innerHTML='';$('modal-cancel').textContent='关闭';$('modal-cancel').onclick=closeModal;$('modal-confirm').textContent='确定';$('modal-confirm').onclick=closeModal;$('modal-confirm').classList.remove('hidden');$('modal-mark').classList.remove('quota-mark-hidden');$('modal-message').classList.remove('quota-message-hidden');}
 
 function jumpToEmployeeAccount(userId){
  if(!userId)return;
