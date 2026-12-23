@@ -656,6 +656,21 @@ async def shutdown_employee_alerts():
     await tg.close_clients()
 
 
+@app.get('/telegram-crm', include_in_schema=False)
+def telegram_crm_page():
+    return FileResponse('static/telegram-crm.html', media_type='text/html')
+
+
+@app.get('/sitemap.xml', include_in_schema=False)
+def google_sitemap():
+    return FileResponse('static/sitemap.xml', media_type='application/xml')
+
+
+@app.get('/robots.txt', include_in_schema=False)
+def google_robots():
+    return FileResponse('static/robots.txt', media_type='text/plain')
+
+
 @app.get('/')
 def home(): return FileResponse('static/index.html')
 

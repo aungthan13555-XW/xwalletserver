@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /telegram-crm
+Disallow: /api/
+
+Sitemap: https://www.xwallets.us/sitemap.xml
