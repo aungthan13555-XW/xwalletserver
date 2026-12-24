@@ -54,12 +54,7 @@
     .hero-art:before,.hero-art:after{content:"";position:absolute;z-index:-1;pointer-events:none;border:1px solid rgba(26,178,255,.45);transform:rotate(-28deg);border-radius:50%}
     .hero-art:before{width:330px;height:170px;right:-90px;top:5px;box-shadow:0 0 28px rgba(0,174,255,.22)}
     .hero-art:after{width:270px;height:135px;left:-120px;bottom:4px}
-    .art-brand{display:flex;align-items:center;gap:10px;padding:7px 8px 13px;color:#eaf5ff;font-weight:850;letter-spacing:.09em;font-size:13px}
-    .art-brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#06172b;font-size:18px;font-weight:950;background:linear-gradient(135deg,#27e4ed,#2786ff);box-shadow:0 0 22px rgba(27,194,255,.5)}
-    .art-brand small{display:block;color:#79dcff;font-size:9px;letter-spacing:.18em;font-weight:700}
-    .art-image-frame{position:relative;border:1px solid rgba(71,184,255,.72);border-radius:15px;overflow:hidden;background:#041326;box-shadow:0 12px 34px rgba(0,0,0,.38),0 0 24px rgba(0,154,255,.2)}
     .art-image{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover}
-    .art-image-frame:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(120deg,rgba(45,166,255,.10),transparent 35%,rgba(0,217,255,.08));mix-blend-mode:screen}
     .art-caption{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 4px 2px;color:#c6e4ff;font-size:11px;letter-spacing:.05em}
     .art-caption strong{color:#58f1e0}
     .art-orbit{position:absolute;width:86px;height:86px;border-radius:50%;right:20px;top:24px;background:radial-gradient(circle at 32% 28%,#c8fbff 0 3%,#42d7ff 8%,#1268cb 38%,#071c3a 70%);box-shadow:inset -10px -12px 20px rgba(0,0,0,.55),0 0 30px rgba(0,170,255,.5);opacity:.8;z-index:-1}
@@ -71,13 +66,47 @@
     .contact-link:hover{filter:brightness(1.1);transform:translateY(-1px)}
     .contact-note{display:block;margin-top:13px;color:#8fa9c7;font-size:12px}
 
-    @media(max-width:800px){.hero{grid-template-columns:1fr;padding:58px 0}.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.navlinks{display:none}}
-    @media(max-width:520px){.wrap{width:min(100% - 28px,1120px)}.grid{grid-template-columns:1fr}.hero h1{font-size:40px}.visual{padding:16px}.hero-art{padding:9px;border-radius:18px}.art-brand{font-size:11px}.art-orbit{width:58px;height:58px;right:12px;top:20px}.art-caption{font-size:9px}.contact-panel{padding:28px 18px}.contact-link{width:100%;padding:13px 12px}.cta{padding:26px 18px}}
+
+    .brand{display:inline-flex;align-items:center;gap:9px}.brand-mark{width:39px;height:39px;object-fit:contain;display:block;filter:drop-shadow(0 2px 8px rgba(80,177,255,.16))}
+    .brand>span{color:var(--text)}
+    .hero-art{position:relative;isolation:isolate;min-width:0;padding:0;border:0;border-radius:0;overflow:visible;background:radial-gradient(ellipse at 68% 38%,rgba(0,126,210,.17),transparent 48%),radial-gradient(ellipse at 85% 78%,rgba(20,180,190,.11),transparent 42%);box-shadow:none}
+    .hero-art:before{content:"";position:absolute;z-index:-1;inset:4% -8% 4% 5%;border:1px solid rgba(36,155,226,.22);border-radius:48% 38% 45% 42%;transform:rotate(-12deg);box-shadow:0 0 55px rgba(0,139,220,.10)}
+    .hero-art:after{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(circle at 78% 20%,rgba(25,198,255,.20),transparent 3%),radial-gradient(circle at 18% 76%,rgba(37,125,255,.18),transparent 4%);pointer-events:none}
+    .art-network{position:absolute;z-index:-1;inset:-8% -10%;opacity:.55;background:repeating-linear-gradient(135deg,transparent 0 42px,rgba(31,154,230,.10) 43px,transparent 44px 86px),radial-gradient(circle at 18% 28%,#1aa9ef 0 2px,transparent 4px),radial-gradient(circle at 82% 68%,#1aa9ef 0 2px,transparent 4px)}
+    .art-image{position:relative;z-index:1;display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border:0;border-radius:0;background:transparent;mix-blend-mode:screen;filter:saturate(1.08) contrast(1.04);-webkit-mask-image:radial-gradient(ellipse 76% 72% at 50% 50%,#000 64%,rgba(0,0,0,.88) 82%,transparent 100%);mask-image:radial-gradient(ellipse 76% 72% at 50% 50%,#000 64%,rgba(0,0,0,.88) 82%,transparent 100%)}
+    .art-caption{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 2px 0;color:#9bb9d8;font-size:10px;letter-spacing:.08em}
+    .art-caption strong{color:#58f1e0}
+    .art-orbit{display:none}
+    .pricing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:0 0 22px}
+    .plan-card{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:18px;padding:24px;background:linear-gradient(145deg,rgba(20,36,57,.94),rgba(13,25,42,.96));box-shadow:0 16px 38px rgba(0,0,0,.16)}
+    .plan-card:before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,#287bd9,#40d4e6)}
+    .plan-pro:before{background:linear-gradient(90deg,#c58b2d,#ffe08a)}.plan-enterprise:before{background:linear-gradient(90deg,#b13b62,#ff8aa6)}
+    .plan-kicker{font-size:12px;letter-spacing:.16em;font-weight:900;color:#83caff}.plan-pro .plan-kicker{color:#f1c86f}.plan-enterprise .plan-kicker{color:#ff9ab3}
+    .plan-card h3{font-size:21px;margin:5px 0 16px}.plan-price{display:flex;align-items:baseline;gap:8px;padding:12px 0;border-bottom:1px solid rgba(140,170,210,.16)}.plan-price strong{font-size:38px;line-height:1;color:#f5f9ff}.plan-price span{font-size:12px;color:var(--muted)}
+    .plan-alt{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(140,170,210,.12);color:var(--muted);font-size:13px}.plan-alt b{color:#edf4ff}
+    .plan-card ul{list-style:none;padding:0;margin:15px 0 0}.plan-card li{padding:7px 0;color:#c8d7e9;font-size:13px}.plan-card li:before{content:"✓";color:var(--cyan);font-weight:900;margin-right:9px}
+    .permission-panel,.included-panel,.service-panel{border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,rgba(20,36,57,.94),rgba(13,25,42,.96));padding:24px;margin-top:18px}
+    .permission-heading{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:16px}.permission-heading h3{margin:5px 0 0;font-size:20px}.permission-note{font-size:12px;color:var(--cyan)}
+    .table-scroll{overflow-x:auto}
+    .permission-table{width:100%;border-collapse:collapse;min-width:620px;font-size:13px}
+    .permission-table th,.permission-table td{padding:12px 14px;border-bottom:1px solid rgba(140,170,210,.14);text-align:center}
+    .permission-table thead th{background:rgba(35,93,145,.22);color:#eaf4ff;font-weight:800}
+    .permission-table th:first-child{text-align:left;width:42%}.permission-table tbody th{color:#c9d8eb;font-weight:600}.permission-table td{color:#58e5c7;font-weight:800}
+    .permission-table tbody tr:hover{background:rgba(55,135,205,.08)}
+    .included-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:15px}
+    .included-grid span{border:1px solid rgba(64,137,190,.28);border-radius:11px;padding:12px;background:rgba(12,28,47,.55);font-size:12px;color:#d6e8fb}
+    .included-grid span:before{content:"✓";color:var(--cyan);font-weight:900;margin-right:7px}
+    .service-row{display:flex;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid rgba(140,170,210,.14);font-size:13px;color:#c9d8eb}
+    .service-row:last-child{border-bottom:0}.service-row b{color:#f3d36f;white-space:nowrap}
+    .business-cta{margin-top:22px}
+
+    @media(max-width:800px){.hero{grid-template-columns:1fr;padding:58px 0}.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.navlinks{display:none}.pricing-grid{grid-template-columns:1fr}.included-grid{grid-template-columns:1fr 1fr}.permission-panel,.included-panel,.service-panel{padding:18px}}
+    @media(max-width:520px){.wrap{width:min(100% - 28px,1120px)}.grid{grid-template-columns:1fr}.hero h1{font-size:40px}.visual{padding:16px}.hero-art{padding:0;border-radius:0}.art-caption{font-size:8px}.brand-mark{width:34px;height:34px}.contact-panel{padding:28px 18px}.contact-link{width:100%;padding:13px 12px}.cta{padding:26px 18px}.included-grid{grid-template-columns:1fr}.permission-table{font-size:12px}.plan-card{padding:21px}}
   </style>
 </head>
 <body>
 <header class="wrap nav">
-  <a class="brand" href="/telegram-crm" aria-label="X-WALLET home">X-<span>WALLET</span></a>
+  <a class="brand" href="/telegram-crm" aria-label="X-WALLET home"><img src="/static/xwallet-wallet-mark.png" alt="" class="brand-mark"><span>X-WALLET</span></a>
   <nav class="navlinks" aria-label="Main navigation">
     <a href="#features">Features</a><a href="#security">Security</a><a href="#business">For business</a>
   </nav>
@@ -94,12 +123,10 @@
         <a class="btn secondary" href="/">Existing customer login</a>
       </div>
     </div>
-    <div class="hero-art" aria-label="X-WALLET promotional artwork with fintech and digital security styling">
+    <div class="hero-art" aria-label="X-WALLET integrated promotional artwork with fintech and digital security styling">
+      <div class="art-network" aria-hidden="true"></div>
       <div class="art-orbit" aria-hidden="true"></div>
-      <div class="art-brand"><span class="art-brand-mark">X</span><span>X-WALLET<small>CHAT SERVER · BUSINESS SECURITY</small></span></div>
-      <div class="art-image-frame">
-        <img class="art-image" src="/static/xwallet-promo.jpg" alt="X-WALLET Chat Server advertisement: Anti-Fraud, Anti-Spam, 2FA, chat history synchronization and IP blacklist features" fetchpriority="high">
-      </div>
+      <img class="art-image" src="/static/xwallet-promo.jpg" alt="X-WALLET Chat Server: Anti-Fraud, Anti-Spam, 2FA, chat history synchronization and IP blacklist features" fetchpriority="high">
       <div class="art-caption"><span>CONNECTED WORKSPACE</span><strong>SECURE · ORGANIZED · CONTROLLED</strong></div>
     </div>
   </section>
@@ -128,7 +155,63 @@
   </section>
   <section id="business">
     <div class="wrap">
-      <div class="cta">
+      <div class="section-head"><div class="eyebrow">Plans, pricing & permissions</div><h2>Choose the X-WALLET plan for your team</h2><p>Compare account quotas, administrator capacity and included workspace capabilities.</p></div>
+      <div class="pricing-grid">
+        <article class="plan-card plan-starter">
+          <div class="plan-kicker">STARTER</div><h3>Basic Plan</h3>
+          <div class="plan-price"><strong>100</strong><span>USDT / month</span></div>
+          <div class="plan-alt">Yearly <b>1,200 USDT</b></div><div class="plan-alt">Lifetime <b>2,000 USDT</b></div>
+          <ul><li>5 Telegram accounts</li><li>5 employee accounts</li><li>1 administrator account</li></ul>
+        </article>
+        <article class="plan-card plan-pro">
+          <div class="plan-kicker">PROFESSIONAL</div><h3>Pro Plan</h3>
+          <div class="plan-price"><strong>200</strong><span>USDT / month</span></div>
+          <div class="plan-alt">Yearly <b>2,400 USDT</b></div><div class="plan-alt">Lifetime <b>5,000 USDT</b></div>
+          <ul><li>20 Telegram accounts</li><li>20 employee accounts</li><li>5 administrator accounts</li>
+          </ul>
+        </article>
+        <article class="plan-card plan-enterprise">
+          <div class="plan-kicker">ENTERPRISE</div><h3>Enterprise Plan</h3>
+          <div class="plan-price"><strong>500</strong><span>USDT / month</span></div>
+          <div class="plan-alt">Yearly <b>6,000 USDT</b></div><div class="plan-alt">Lifetime <b>8,000 USDT</b></div>
+          <ul><li>50 Telegram accounts</li><li>50 employee accounts</li><li>Unlimited administrator accounts</li></ul>
+        </article>
+      </div>
+      <div class="permission-panel">
+        <div class="permission-heading"><div><div class="eyebrow">Plan quotas & permissions</div><h3>Compare account limits and included features</h3></div><span class="permission-note">✓ Included</span></div>
+        <div class="table-scroll">
+          <table class="permission-table">
+            <thead><tr><th>Features / Limits</th><th>Starter</th><th>Professional</th><th>Enterprise</th></tr></thead>
+            <tbody>
+              <tr><th>Telegram Accounts</th><td>5</td><td>20</td><td>50</td></tr>
+              <tr><th>Employee Accounts</th><td>5</td><td>20</td><td>50</td></tr>
+              <tr><th>Administrator Accounts</th><td>1</td><td>5</td><td>Unlimited</td></tr>
+              <tr><th>Multi-Team Management</th><td>✓</td><td>✓</td><td>✓</td></tr>
+              <tr><th>Real-Time Message Sync</th><td>✓</td><td>✓</td><td>✓</td></tr>
+              <tr><th>Chat Record Management</th><td>✓</td><td>✓</td><td>✓</td></tr>
+              <tr><th>Pinned / Archive / Unread</th><td>✓</td><td>✓</td><td>✓</td></tr>
+              <tr><th>Customer Assignment</th><td>✓</td><td>✓</td><td>✓</td></tr>
+              <tr><th>Bulk Customer Operations</th><td>✓</td><td>✓</td><td>✓</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="included-panel">
+        <div class="eyebrow">Core features · All plans included</div>
+        <div class="included-grid">
+          <span>Unified Chat Management</span><span>Multi-TG Account Sync</span><span>2FA & IP Block Security</span><span>Offline & Check-in Monitoring</span>
+          <span>Permission & Role Control</span><span>Blacklist & IP Restriction</span><span>Staff Online / Offline Status</span><span>Custom Company Name</span>
+        </div>
+      </div>
+      <div class="service-panel">
+        <div class="eyebrow">Technical services & maintenance</div>
+        <div class="service-row"><span>System Deployment / Re-deployment</span><b>50 USDT</b></div>
+        <div class="service-row"><span>Domain Re-binding</span><b>50 USDT</b></div>
+        <div class="service-row"><span>Data Migration (per batch)</span><b>From 100 USDT</b></div>
+        <div class="service-row"><span>Database Recovery (per batch)</span><b>From 150 USDT</b></div>
+        <div class="service-row"><span>Custom Feature Development</span><b>Custom Quote</b></div>
+      </div>
+      <div class="cta business-cta">
         <div class="eyebrow">For businesses and service teams</div>
         <h2>Explore X-WALLET for your operation</h2>
         <p>Rental and purchase arrangements may be available. Contact the X-WALLET team for current package details, deployment requirements and availability.</p>
