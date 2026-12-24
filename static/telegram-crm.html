@@ -12,6 +12,8 @@
   <meta property="og:description" content="Manage Telegram business conversations, team permissions and customer data with X-WALLET.">
   <meta property="og:url" content="https://www.xwallets.us/telegram-crm">
   <meta property="og:site_name" content="X-WALLET">
+  <meta property="og:image" content="https://www.xwallets.us/static/xwallet-promo.jpg">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0b1220">
   <script type="application/ld+json">
   {
@@ -47,8 +49,30 @@
     .split{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:stretch}.feature-list{list-style:none;padding:0;margin:18px 0 0}.feature-list li{padding:9px 0;border-bottom:1px solid rgba(140,170,210,.13);color:#c8d7e9}.feature-list li:before{content:"✓";color:var(--cyan);font-weight:800;margin-right:10px}
     .cta{padding:38px;border-radius:20px;border:1px solid #2b5274;background:linear-gradient(120deg,rgba(31,86,137,.42),rgba(18,44,64,.55));text-align:center}.cta h2{font-size:32px;margin:0 0 10px}.cta p{color:var(--muted);margin:0 auto 22px;max-width:680px}
     footer{padding:30px 0;border-top:1px solid rgba(160,190,230,.13);color:#91a5bf;font-size:13px}.footrow{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+
+    .hero-art{position:relative;isolation:isolate;padding:14px;border:1px solid rgba(69,164,255,.55);border-radius:26px;overflow:hidden;background:radial-gradient(circle at 78% 18%,rgba(0,196,255,.28),transparent 27%),radial-gradient(circle at 15% 85%,rgba(33,103,235,.25),transparent 36%),linear-gradient(145deg,#102c50,#071426 72%);box-shadow:0 28px 90px rgba(0,0,0,.42),inset 0 0 42px rgba(25,144,255,.12)}
+    .hero-art:before,.hero-art:after{content:"";position:absolute;z-index:-1;pointer-events:none;border:1px solid rgba(26,178,255,.45);transform:rotate(-28deg);border-radius:50%}
+    .hero-art:before{width:330px;height:170px;right:-90px;top:5px;box-shadow:0 0 28px rgba(0,174,255,.22)}
+    .hero-art:after{width:270px;height:135px;left:-120px;bottom:4px}
+    .art-brand{display:flex;align-items:center;gap:10px;padding:7px 8px 13px;color:#eaf5ff;font-weight:850;letter-spacing:.09em;font-size:13px}
+    .art-brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#06172b;font-size:18px;font-weight:950;background:linear-gradient(135deg,#27e4ed,#2786ff);box-shadow:0 0 22px rgba(27,194,255,.5)}
+    .art-brand small{display:block;color:#79dcff;font-size:9px;letter-spacing:.18em;font-weight:700}
+    .art-image-frame{position:relative;border:1px solid rgba(71,184,255,.72);border-radius:15px;overflow:hidden;background:#041326;box-shadow:0 12px 34px rgba(0,0,0,.38),0 0 24px rgba(0,154,255,.2)}
+    .art-image{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover}
+    .art-image-frame:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(120deg,rgba(45,166,255,.10),transparent 35%,rgba(0,217,255,.08));mix-blend-mode:screen}
+    .art-caption{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 4px 2px;color:#c6e4ff;font-size:11px;letter-spacing:.05em}
+    .art-caption strong{color:#58f1e0}
+    .art-orbit{position:absolute;width:86px;height:86px;border-radius:50%;right:20px;top:24px;background:radial-gradient(circle at 32% 28%,#c8fbff 0 3%,#42d7ff 8%,#1268cb 38%,#071c3a 70%);box-shadow:inset -10px -12px 20px rgba(0,0,0,.55),0 0 30px rgba(0,170,255,.5);opacity:.8;z-index:-1}
+    .contact-section{padding:24px 0 70px}
+    .contact-panel{position:relative;overflow:hidden;border:1px solid rgba(56,174,255,.48);border-radius:22px;padding:38px 28px;text-align:center;background:radial-gradient(ellipse at 50% 0%,rgba(27,132,220,.24),transparent 60%),linear-gradient(130deg,#102c49,#0b192b);box-shadow:0 20px 60px rgba(0,0,0,.2)}
+    .contact-panel h2{font-size:clamp(25px,3vw,34px);margin:8px 0}
+    .contact-panel p{max-width:690px;margin:0 auto 22px;color:var(--muted)}
+    .contact-link{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:13px 23px;border-radius:12px;background:linear-gradient(110deg,#1687ee,#20b9c7);color:white;font-weight:800;box-shadow:0 10px 28px rgba(20,145,225,.24)}
+    .contact-link:hover{filter:brightness(1.1);transform:translateY(-1px)}
+    .contact-note{display:block;margin-top:13px;color:#8fa9c7;font-size:12px}
+
     @media(max-width:800px){.hero{grid-template-columns:1fr;padding:58px 0}.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.navlinks{display:none}}
-    @media(max-width:520px){.wrap{width:min(100% - 28px,1120px)}.grid{grid-template-columns:1fr}.hero h1{font-size:40px}.visual{padding:16px}.cta{padding:26px 18px}}
+    @media(max-width:520px){.wrap{width:min(100% - 28px,1120px)}.grid{grid-template-columns:1fr}.hero h1{font-size:40px}.visual{padding:16px}.hero-art{padding:9px;border-radius:18px}.art-brand{font-size:11px}.art-orbit{width:58px;height:58px;right:12px;top:20px}.art-caption{font-size:9px}.contact-panel{padding:28px 18px}.contact-link{width:100%;padding:13px 12px}.cta{padding:26px 18px}}
   </style>
 </head>
 <body>
@@ -70,12 +94,13 @@
         <a class="btn secondary" href="/">Existing customer login</a>
       </div>
     </div>
-    <div class="visual" aria-label="Illustrative business messaging dashboard">
-      <div class="visual-top"><b>X-WALLET WORKSPACE</b><span>Team overview</span></div>
-      <div class="mock-row"><span class="dot"></span><span><b>Connected accounts</b><small>Centralized account workspace</small></span><span class="status">Managed</span></div>
-      <div class="mock-row"><span class="dot"></span><span><b>Customer conversations</b><small>Organized team inbox</small></span><span class="status">Synced</span></div>
-      <div class="mock-row"><span class="dot"></span><span><b>Employee permissions</b><small>Role-based access controls</small></span><span class="status">Controlled</span></div>
-      <div class="mock-row"><span class="dot"></span><span><b>Administrator tools</b><small>Assignment and oversight</small></span><span class="status">Available</span></div>
+    <div class="hero-art" aria-label="X-WALLET promotional artwork with fintech and digital security styling">
+      <div class="art-orbit" aria-hidden="true"></div>
+      <div class="art-brand"><span class="art-brand-mark">X</span><span>X-WALLET<small>CHAT SERVER · BUSINESS SECURITY</small></span></div>
+      <div class="art-image-frame">
+        <img class="art-image" src="/static/xwallet-promo.jpg" alt="X-WALLET Chat Server advertisement: Anti-Fraud, Anti-Spam, 2FA, chat history synchronization and IP blacklist features" fetchpriority="high">
+      </div>
+      <div class="art-caption"><span>CONNECTED WORKSPACE</span><strong>SECURE · ORGANIZED · CONTROLLED</strong></div>
     </div>
   </section>
   <section id="features">
@@ -109,6 +134,17 @@
         <p>Rental and purchase arrangements may be available. Contact the X-WALLET team for current package details, deployment requirements and availability.</p>
         <a class="btn" href="/">Go to X-WALLET</a>
       </div>
+    </div>
+  </section>
+  <section class="wrap contact-section" id="contact">
+    <div class="contact-panel">
+      <div class="eyebrow">X-WALLET administrator support</div>
+      <h2>Need help or want to get started?</h2>
+      <p>Contact the X-WALLET administrator for product information, account setup, rental or purchase inquiries, and deployment assistance.</p>
+      <a class="contact-link" href="https://t.me/wangliang888888" target="_blank" rel="noopener noreferrer" aria-label="Contact the X-WALLET administrator on Telegram">
+        <span aria-hidden="true">➤</span> Contact Administrator on Telegram
+      </a>
+      <span class="contact-note">Telegram: @wangliang888888</span>
     </div>
   </section>
 </main>
